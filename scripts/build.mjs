@@ -1,12 +1,31 @@
 import {build} from 'vite'
-import {readFile,writeFile,copyFile} from 'node:fs/promises'
-import {resolve} from 'node:path'
+import {readFile,writeFile,copyFile,readdir} from 'node:fs/promises'
+import {resolve,join,relative,sep} from 'node:path'
+import {createHash} from 'node:crypto'
 
 const common={configFile:false,logLevel:'warn'}
 await build({...common,build:{outDir:'dist/client',emptyOutDir:true,chunkSizeWarningLimit:950,target:'es2022'}})
 await copyFile('LICENSE','dist/client/licenses/MIT.txt')
 await copyFile('ASSETS.md','dist/client/licenses/ASSETS.md')
 const shell=await readFile('dist/client/index.html','utf8')
+// Offline play: list every client file with a content hash, then stamp the
+// service worker so a new build is picked up and only changed files re-download.
+const walk=async dir=>(await Promise.all((await readdir(dir,{withFileTypes:true})).map(e=>
+  e.isDirectory()?walk(join(dir,e.name)):[join(dir,e.name)]))).flat()
+const digest=bytes=>createHash('sha1').update(bytes).digest('hex').slice(0,12)
+const files=[]
+for(const file of (await walk('dist/client')).sort()){
+  const url='/'+relative('dist/client',file).split(sep).join('/')
+  if(url==='/sw.js'||url==='/precache.json')continue
+  const hash=digest(await readFile(file))
+  files.push({url,hash})
+  if(url==='/index.html')files.push({url:'/',hash})
+}
+await writeFile('dist/client/precache.json',JSON.stringify({files}))
+const version=digest(files.map(f=>f.url+f.hash).join())
+const worker=await readFile('dist/client/sw.js','utf8')
+if(!worker.includes("'__VERSION__'"))throw Error('sw.js has no version placeholder')
+await writeFile('dist/client/sw.js',worker.replace("'__VERSION__'",JSON.stringify(version)))
 await build({...common,publicDir:false,plugins:[{
   name:'embedded-index',
   resolveId(id){if(id==='virtual:game-index')return '\0game-index'},

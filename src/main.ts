@@ -399,4 +399,11 @@ async function init(){
   clock();setInterval(clock,500)
   renderCard();tools();void poll()
 }
+// Offline play: the worker stores the whole game after the first visit.
+if('serviceWorker' in navigator&&import.meta.env.PROD){
+  navigator.serviceWorker.addEventListener('message',e=>{
+    if(e.data?.type==='offline-ready')toast(tr('オフライン用に保存しました。次回から通信なしでも遊べます。','Saved for offline play. Next time it works without a connection.'),5000)
+  })
+  addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})})
+}
 init().catch(e=>{console.error(e);app.textContent=tr('起動できませんでした。サーバーの接続と地図ファイルを確認してください。','Unable to load the map. Check your connection and reload the page.')})

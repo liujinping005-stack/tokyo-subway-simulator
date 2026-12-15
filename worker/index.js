@@ -35,7 +35,7 @@ export default {
       return new Response(request.method==='HEAD'?null:html,{headers:{...headers,
         'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'}})
     }
-    if(env?.ASSETS&&/^\/(assets|art|audio|data|materials|licenses)\/|^\/(mark\.svg|robots\.txt)$/.test(pathname))return env.ASSETS.fetch(request)
+    if(env?.ASSETS&&/^\/(assets|art|audio|data|materials|licenses)\/|^\/(mark\.svg|robots\.txt|sw\.js|precache\.json|manifest\.webmanifest|icon-\d+\.png)$/.test(pathname))return env.ASSETS.fetch(request)
     return new Response('Not found',{status:404,headers})
   }
 }

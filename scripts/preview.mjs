@@ -5,7 +5,7 @@ import {resolve,sep,extname} from 'node:path'
 import {Readable} from 'node:stream'
 import worker from '../dist/server/index.js'
 const root=resolve('dist/client'),port=Number(process.env.PORT||5287)
-const types={'.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.json':'application/json',
+const types={'.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.json':'application/json','.webmanifest':'application/manifest+json',
  '.woff2':'font/woff2','.js':'text/javascript; charset=utf-8','.css':'text/css','.wav':'audio/wav','.txt':'text/plain; charset=utf-8','.md':'text/plain; charset=utf-8'}
 const env={ASSETS:{async fetch(request){
   const p=decodeURIComponent(new URL(request.url).pathname)
