@@ -19,6 +19,10 @@
 .next-stop b{font-weight:730;font-size:21px;letter-spacing:.03em}
 .next-stop small{color:#a6b2c5;font-size:12px;font-weight:600}
 .next-stop em{color:#c5cdd9;font-style:normal;font-size:12.5px;margin-left:auto;font-weight:500;font-variant-numeric:tabular-nums}
+.eta-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:6px;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.eta-row[hidden]{display:none}
+#eta-now{color:#fff;font-weight:700}
+#eta-sched{color:#a6b2c5;font-weight:500}
 #journey-progress{position:absolute;bottom:0;left:0;width:100%;height:4px;background:#ffffff19}
 #journey-progress i{display:block;height:100%;background:var(--route);box-shadow:0 0 11px var(--route)}
 .right-tools{flex-direction:column;align-items:flex-end;gap:10px}
@@ -113,6 +117,8 @@
 .call.past{opacity:.45}
 .call small{width:34px;color:#a0afbf;font-weight:550}
 .call em{font-style:normal;font-size:12px;margin-left:auto;color:#a0afbf;margin-right:8px}
+.call .leg{min-width:38px;text-align:right;font-size:12px;font-weight:600;color:var(--route);font-variant-numeric:tabular-nums}
+.route-board p.trip-time{margin-top:-4px;color:#d3dbe6;font-weight:560}
 .route-footer{padding:15px 0 0;font-size:12px;color:#aebed0}
 .route-footer button{color:#ffb740;font-weight:660}
 @media(max-width:1080px){
@@ -128,6 +134,7 @@
  .trip{min-width:235px;padding:9px 13px 12px;max-width:48%}
  .trip-title{gap:6px}.trip-title .badge{--size:23px}.trip-name{font-size:12px}.trip-dest{font-size:11px}
  .next-stop{margin-top:6px;gap:6px}.next-stop #when,.next-stop em,.next-stop small{font-size:10px}.next-stop b{font-size:16px}
+ .eta-row{margin-top:4px;font-size:10.5px;gap:6px}
  .game-buttons .ib{height:30px;width:31px}.game-buttons #watch{font-size:12px}
  .dial{width:108px;height:77px}.dial strong{font-size:39px}.dial small{font-size:9px}
  .drive-metrics{width:37px}.speed-limit{width:29px;height:29px;font-size:12px;border-width:3px}
@@ -156,7 +163,7 @@
 }
 @media(max-width:355px){#game .speedo{padding-bottom:7px}#guidance,.views button span,#mode-swap .ico{display:none}.dial{width:92px}.key-action{font-size:10px}}
 @media(orientation:landscape) and (max-height:480px){
- .trip{padding-top:7px;min-width:205px}.next-stop{margin-top:2px}.trip-title .badge{--size:20px}.game-buttons{padding:3px}.game-buttons #watch,.game-buttons [data-act=hide],#guidance{display:none}
+ .trip{padding-top:7px;min-width:205px}.next-stop{margin-top:2px}.eta-row{margin-top:2px;font-size:10px}.trip-title .badge{--size:20px}.game-buttons{padding:3px}.game-buttons #watch,.game-buttons [data-act=hide],#guidance{display:none}
  #game .speedo{padding:0 4px 6px 0;min-height:0}.dial{width:97px}
  .views button{min-width:37px;height:32px}.views{padding:3px}#hint{display:none}
  .console{width:157px;padding:8px}#driver{padding-top:5px;margin-top:6px}.keys-drive button{height:37px}.keys-drive button .ico{display:none}.key-action{height:29px;min-height:29px}

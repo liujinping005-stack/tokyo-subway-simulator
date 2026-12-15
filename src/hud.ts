@@ -4,6 +4,7 @@ import {displayCode} from './identity.ts'
 import {isEnglish,lineName,modelName,stationName,tr} from './i18n.ts'
 import {type Simulation,type Phase,notchLabel} from './simulation.ts'
 import {clamp,jst,km} from './lines.ts'
+import {clock,estimateEta,scheduledLeg,scheduledTrip} from './legtimes.ts'
 
 export const views:[CameraType,string,string,Icon][]=[
   ['cab','運転台','Cab','Gauge'],['passenger','客室','Interior','Armchair'],['window','窓際','Window','Eye'],
@@ -94,6 +95,7 @@ export class Hud {
           <button class="trip glass" data-act="line" title="${tr('停車駅と走行位置','Stops and current position (L)')}">
             <div class="trip-title"></div>
             <div class="next-stop"><span id="when">${tr('次は','Next')}</span><b id="next-name"></b><small id="next-id"></small><em id="meters"></em></div>
+            <div id="eta-row" class="eta-row" hidden><span id="eta-now"></span><span id="eta-sched" title="${tr('実データに基づく標準所要時間（都営は公開時刻表の中央値、東京メトロは運行データの平均）','Standard running time from real data (Toei: median of the published timetable; Tokyo Metro: pooled service data)')}"></span></div>
             <div id="journey-progress"><i></i></div>
           </button>
           <div class="identity-notice hud-identity"><span id="hud-operator"></span>${identityNotice()}</div>
@@ -193,6 +195,20 @@ export class Hud {
     box.innerHTML=`<b>${label}</b><span>${r.corrected?tr('位置修正','Adjusted'):(r.error>=0?'+':'')+r.error.toFixed(2)+' m'}</span><strong>${r.score} ${tr('点',r.score===1?'pt':'pts')}</strong>`
     box.hidden=false
   }
+  // Countdown from the simulation itself (it reaches zero exactly on arrival)
+  // next to the real timetable running time for the same leg.
+  private eta(done:boolean,stopped:boolean){
+    const sim=this.sim,course=sim.course
+    const sched=done?null:scheduledLeg(course.line,course.dir,sim.current.i,sim.target.i)
+    const left=done||stopped?null:estimateEta(sim)
+    const row=$('#eta-row',this.root)
+    const hide=sched==null&&left==null
+    if(row.hidden!==hide)row.hidden=hide
+    if(hide)return
+    const now=left!=null?Math.ceil(left):0
+    this.put('eta-now',left!=null?tr('到着まで '+clock(now),'Arrives in '+clock(now)):tr('次の区間','Next leg'))
+    this.put('eta-sched',sched!=null?tr('時刻表 '+clock(sched),'Timetable '+clock(sched)):'')
+  }
   update(rate:number){
     const sim=this.sim
     if(this.hidden)return
@@ -208,6 +224,7 @@ export class Hud {
     this.put('next-name',stationName(shown))
     this.put('next-id',displayCode(shown.code))
     this.put('meters',nearTerminus?tr('到着','Arrived'):stopped?tr('次は ','Next · ')+stationName(target):km(Math.abs(d)))
+    this.eta(nearTerminus,stopped)
     this.rail.style.width=(nearTerminus?100:sim.progress*100)+'%'
     this.put('kmh',String(Math.round(v)))
     this.put('limit',String(limit))
@@ -279,18 +296,24 @@ export class Hud {
     const dest=stationName(sim.final.stop)
     const source=train?tr(train.number+' から開始（'+basis(train)+'）','Started on train '+train.number+' ('+basis(train)+')'):tr('フリー走行','Free play')
     const container=$('#route-layer')
+    const ahead=sim.calls.filter(c=>c.index>=sim.current.index).map(c=>c.i)
+    const total=scheduledTrip(l,sim.course.dir,ahead)
+    const totalLine=total==null?'':`<p class="trip-time">${escape(tr('終点まで　時刻表 '+clock(total)+'（停車時間を含む）','To '+dest+': '+clock(total)+' by timetable, including station stops'))}</p>`
     container.hidden=false
     container.innerHTML=`<article class="glass route-board">
       <header>${badge(l,l.code)}<b>${escape(lineName(l.code))}${escape(tr('　'+dest+'行',' to '+dest))}</b>${act('route-close',tr('閉じる','Close'),'X')}</header>
       <p>${escape(modelName(l))}${tr(' ・ ',' · ')}${l.train.count}${tr('両　 ',' cars · ')}${escape(source)}</p>
+      ${totalLine}
       ${verticalProfile(sim)}
       <div class="call-list">${sim.calls.map(s=>{
         const state=s.index<sim.current.index?'past':s.index===sim.current.index?'now':s.index===sim.target.index?'next':''
         const depth=s.platformDepth
         const meters=depth==null?'':Math.abs(depth).toFixed(1)+' m'
+        const index=sim.calls.indexOf(s)
+        const leg=index>0&&s.index>sim.current.index?scheduledLeg(l,sim.course.dir,sim.calls[index-1].i,s.i):null
         const height=depth==null?'':tr((depth>0?'地下':'地上')+meters,depth===0?'Ground level':meters+(depth>0?' deep':' above ground'))
         return `<div class="call ${state}"><span><i></i></span><small>${displayCode(s.stop.code)}</small><b>${escape(stationName(s.stop))}</b>
-          <em>${state==='now'?sim.stopped?tr('停車中','Stopped'):tr('出発済','Departed'):state==='next'?tr('次の停車駅','Next stop'):height||(Math.abs(s.stop.d-sim.calls[0].stop.d)/1000).toFixed(1)+' km'}</em></div>`
+          <em>${state==='now'?sim.stopped?tr('停車中','Stopped'):tr('出発済','Departed'):state==='next'?tr('次の停車駅','Next stop'):height||(Math.abs(s.stop.d-sim.calls[0].stop.d)/1000).toFixed(1)+' km'}</em><time class="leg"${leg==null?'':' title="'+tr('前の駅からの所要時間（時刻表）','Running time from the previous stop (timetable)')+'"'}>${leg==null?'':clock(leg)}</time></div>`
       }).join('')}</div>
       <div class="route-footer"><span>${Math.round(sim.distanceTravelled).toLocaleString(tr('ja-JP','en-US'))} m ${tr('走行','traveled')}</span><button data-act="route-close">${tr('走行に戻る','Back to trip')} ${icon('ArrowRight',16)}</button></div>
       <div class="identity-notice menu-identity">${identityNotice()}</div>

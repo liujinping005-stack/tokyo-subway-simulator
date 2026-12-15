@@ -15,6 +15,7 @@ export type CameraType='cab'|'passenger'|'window'|'exterior'|'front'
 
 import {loadTracks,Course} from './course.ts'
 import {Simulation} from './simulation.ts'
+import {loadLegTimes} from './legtimes.ts'
 import {RailWorld} from './scene/world.ts'
 import {RailAudio} from './audio.ts'
 import {Hud,views} from './hud.ts'
@@ -56,7 +57,7 @@ export class Game {
   async open(){
     this.host.message(tr('線路を読み込み中','Loading tracks'))
     const initAudio=this.audio.init()
-    const tracks=await loadTracks()
+    const [tracks]=await Promise.all([loadTracks(),loadLegTimes()])
     if(this.abort.signal.aborted)return
     this.sim=new Simulation(new Course(this.plan.line,this.plan.dir,tracks),this.plan,this.mode)
     this.sim.driverAssist=prefs.assist
