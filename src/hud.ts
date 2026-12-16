@@ -5,6 +5,7 @@ import {isEnglish,lineName,modelName,stationName,tr} from './i18n.ts'
 import {type Simulation,type Phase,notchLabel} from './simulation.ts'
 import {clamp,jst,km} from './lines.ts'
 import {clock,estimateEta,scheduledLeg,scheduledTrip} from './legtimes.ts'
+import type {Placed} from './ranking.ts'
 
 export const views:[CameraType,string,string,Icon][]=[
   ['cab','運転台','Cab','Gauge'],['passenger','客室','Interior','Armchair'],['window','窓際','Window','Eye'],
@@ -195,6 +196,18 @@ export class Hud {
     box.innerHTML=`<b>${label}</b><span>${r.corrected?tr('位置修正','Adjusted'):(r.error>=0?'+':'')+r.error.toFixed(2)+' m'}</span><strong>${r.score} ${tr('点',r.score===1?'pt':'pts')}</strong>`
     box.hidden=false
   }
+  showRank(p:Placed){
+    const box=$('#leg-score')
+    if(box.hidden)return
+    box.querySelector('.rank-line')?.remove()
+    const line=document.createElement('span')
+    line.className='rank-line'
+    line.textContent=p.improved
+      ?tr('この駅 '+p.rank+'位 / '+p.total+'人'+(p.total>1?'':'（自己ベスト）'),'#'+p.rank+' of '+p.total+' here'+(p.rank===1?' · Best!':''))
+      :tr('この駅の自己ベスト '+p.best+'点（'+p.rank+'位）','Your best here: '+p.best+' (#'+p.rank+')')
+    box.append(line)
+    this.stamp=this.sim.elapsed
+  }
   // Countdown from the simulation itself (it reaches zero exactly on arrival)
   // next to the real timetable running time for the same leg.
   private eta(done:boolean,stopped:boolean){
@@ -336,7 +349,7 @@ export class Hud {
        ${end?`<button class="btn amber" data-act="turn">${icon('ArrowUpDown',18)}${tr('反対方面へ折り返す','Start the return trip')}</button>`:`<button class="btn amber" data-act="resume">${icon('Play',18)}${tr('走行を再開','Resume trip')}</button>`}
        <button class="btn light" data-act="restart">${icon('RotateCcw',17)}${tr('最初からやり直す','Restart trip')}</button>
        <button class="btn light" data-act="exit">${icon('MapIcon',17)}${tr('路線マップに戻る','Back to network map')}</button>
-       <div class="menu-tools">${act('help',tr('操作方法','How to play'),'CircleHelp')}${act('settings',tr('設定','Settings'),'Settings')}${act('sound',tr('音声切替','Toggle sound'),prefs.muted?'VolumeOff':'Volume2')}${act('full',tr('全画面','Toggle fullscreen'),'Fullscreen')}</div>
+       <div class="menu-tools">${act('ranking',tr('ランキング','Leaderboard'),'Trophy')}${act('help',tr('操作方法','How to play'),'CircleHelp')}${act('settings',tr('設定','Settings'),'Settings')}${act('sound',tr('音声切替','Toggle sound'),prefs.muted?'VolumeOff':'Volume2')}${act('full',tr('全画面','Toggle fullscreen'),'Fullscreen')}</div>
        <div class="identity-notice menu-identity">${identityNotice()}</div>
     </article>`
   }

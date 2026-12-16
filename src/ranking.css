@@ -1,0 +1,20 @@
+.rank,.rank-form{display:grid;gap:12px}
+.rank-form p,.rank small,.rank-form small{margin:0;color:var(--muted);font-size:12.5px;line-height:1.55}
+.rank-form input,.rank-me input,.rank-filter select{height:42px;border-radius:10px;border:1px solid var(--stroke);background:#0d141d;color:#f3f6fb;font:inherit;font-size:15px;padding:0 12px;min-width:0}
+.rank-form input:focus,.rank-me input:focus,.rank-filter select:focus{outline:2px solid var(--amber);outline-offset:1px}
+.rank-me{display:flex;gap:8px}.rank-me input{flex:1}
+.rank-state{margin:0;font-size:13px;color:#d3dbe6}
+.rank-filter{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}.rank-filter select{flex:1;height:38px;font-size:14px}
+.rank-list{list-style:none;margin:0;padding:0;display:grid;gap:5px;max-height:min(46vh,420px);overflow:auto}
+.rank-row{display:grid;grid-template-columns:30px minmax(0,1.1fr) minmax(0,1.5fr) auto 38px;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:#ffffff0a;font-variant-numeric:tabular-nums}
+.rank-row.me{background:#ffae2d1f;box-shadow:inset 0 0 0 1px #ffae2d55}
+.rank-row .pos{color:var(--muted);font-size:13px;text-align:right}
+.rank-row:nth-child(-n+3) .pos{color:var(--amber)}
+.rank-row .who{font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank-row .where{display:flex;align-items:center;gap:8px;min-width:0;color:#d3dbe6;font-size:13px}.rank-row .where .badge{--size:24px;flex:none}
+.rank-row .where em{font-style:normal;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank-row strong{font-size:17px}.rank-row strong small{font-size:11px;margin-left:2px;color:var(--muted);font-weight:500}
+.rank-row time{color:var(--muted);font-size:12px;text-align:right}
+.rank-empty{padding:22px 8px;text-align:center;color:var(--muted);font-size:13.5px}
+#leg-score .rank-line{display:block;grid-column:1/-1;margin-top:3px;font-size:12px;font-weight:600;color:var(--amber)}
+@media(max-width:560px){.rank-row{grid-template-columns:24px minmax(0,1fr) auto;row-gap:2px}.rank-row .where{grid-column:2/3;grid-row:2}.rank-row time{display:none}.rank-row strong{grid-row:1/3;grid-column:3}}

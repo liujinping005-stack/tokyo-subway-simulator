@@ -3,12 +3,14 @@ import '@fontsource-variable/noto-sans-jp'
 import '@fontsource/barlow-condensed/600.css'
 import './style.css'
 import './language.css'
+import './ranking.css'
 import {lines,loadNetwork,mainCode,home,jst,optionsAt,terminal,routeName,destName,destIndex,progressAt,type Feed,type Journey,type Vehicle,type Dir,type Line} from './lines.ts'
 import {RailMap,type Pick} from './map.ts'
 import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,showError,escape,basis,rowText,volumeIcon,clockText,operatorLabel,type Preferences} from './ui.ts'
 import {displayCode,displayLine,displayText} from './identity.ts'
 import {search,stationDialog,modal,lineList,trainDialog,settings,serviceDialog,directions,help,credits} from './dialogs.ts'
 import {shell,renderChrome} from './shell.ts'
+import {namePrompt,playerName,rankingDialog,submitScore} from './ranking.ts'
 import {tr,isEnglish,applyDocumentLanguage,setLanguage,stationName,lineName,operatorName,place,modelName,type Language} from './i18n.ts'
 import type {Mode} from './simulation.ts'
 import type {Game} from './game.ts'
@@ -289,7 +291,7 @@ async function init(){
       if(token!==request){void audio?.close();return}
       const game=new Game(net,plan,mode,audio,{
         back,chart,restart:(m,p)=>void play(m,p),
-        settings:()=>{settings();tools()},help,
+        settings:()=>{settings();tools()},help,ranking:()=>rankingDialog(net),score:submitScore,
         message:text=>$('#loading-message').textContent=displayText(text),
         full,sound,vehicles:()=>({vehicles,now:feed?.now??0})
       })
@@ -337,7 +339,9 @@ async function init(){
       case 'credits':credits();break
       case 'sound':sound();break
       case 'full':full();break
-      case 'ride':case 'drive':void play(k);break
+      case 'ride':void play(k);break
+      case 'drive':if(playerName()===null)namePrompt(()=>void play(k));else void play(k);break
+      case 'ranking':rankingDialog(net);break
       case 'cancel-load':back();break
     }
   }

@@ -5,6 +5,8 @@ export interface Host {
   chart:(line:Journey['line'],d:number,dir:Journey['dir'])=>void
   restart:(mode:Mode,plan:Journey)=>void
   help:()=>void
+  ranking:()=>void
+  score:(entry:Submit)=>Promise<Placed|null>
   settings:()=>void
   message:(text:string)=>void
   full:()=>void
@@ -16,6 +18,7 @@ export type CameraType='cab'|'passenger'|'window'|'exterior'|'front'
 import {loadTracks,Course} from './course.ts'
 import {Simulation} from './simulation.ts'
 import {loadLegTimes} from './legtimes.ts'
+import type {Placed,Submit} from './ranking.ts'
 import {RailWorld} from './scene/world.ts'
 import {RailAudio} from './audio.ts'
 import {Hud,views} from './hud.ts'
@@ -63,7 +66,7 @@ export class Game {
     this.sim.driverAssist=prefs.assist
     this.sim.events=name=>{
       this.audio.event(name,this.sim)
-      if(name==='arrival')this.hud.arrival()
+      if(name==='arrival'){this.hud.arrival();this.report()}
     }
     this.hud=new Hud(this.game,this.sim,Date.now())
     this.world=new RailWorld($<HTMLCanvasElement>('#view'),this.sim,this.net,this.mode==='ride'?'passenger':'cab',this.host.vehicles())
@@ -71,6 +74,13 @@ export class Game {
     this.world.onDrag=()=>{if(this.stage==='pause')this.world.render()}
     this.install()
     await Promise.all([this.world.open(this.host.message),initAudio])
+  }
+  /** Posts a stop the player drove themselves to the leaderboard, if they joined it. */
+  private report(){
+    const s=this.sim,r=s.results.at(-1)
+    if(!r||r.automatic||r.corrected||s.mode==='ride'||r.score<1)return
+    void this.host.score({line:s.course.line.code,stop:s.current.i,dir:s.course.dir,score:r.score,error:r.error})
+      .then(placed=>{if(placed&&this.sim===s)this.hud.showRank(placed)})
   }
   begin(){
     if(this.abort.signal.aborted)return
@@ -173,6 +183,7 @@ export class Game {
       case 'turn':this.host.restart(s.mode,{line:this.plan.line,start:s.final.i,dir:this.plan.dir===1?-1:1});return
       case 'settings':this.host.settings();return
       case 'help':this.host.help();return
+      case 'ranking':this.host.ranking();return
       case 'full':this.host.full();return
       case 'sound':this.host.sound();return
     }

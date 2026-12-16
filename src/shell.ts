@@ -56,6 +56,7 @@ export function renderChrome(onMap=false){
         <button lang="en" data-lang="en" aria-label="English" aria-pressed="${isEnglish()}">EN</button>
       </div>
       <div class="toolset">
+        ${action('ranking','Trophy',tr('ランキング','Leaderboard'),19)}
         ${action('sound','Volume2',tr('サウンド切り替え（M）','Toggle sound (M)'),19,'sound')}
         ${action('settings','Settings',tr('設定','Settings'),19)}
         ${action('help','CircleHelp',tr('遊び方と操作','How to play'),20)}

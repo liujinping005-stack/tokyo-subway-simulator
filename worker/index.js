@@ -1,6 +1,7 @@
 import {getLive} from '../server/live.mjs'
 import shell from 'virtual:game-index'
 import {pageMeta} from '../src/page-meta.ts'
+import {handleScores} from './ranking.js'
 
 // Link previews cannot depend on JavaScript, cookies or the player's preferences.
 const englishShell=shell.replace('lang="ja"','lang="en"')
@@ -16,11 +17,15 @@ const headers={
   'X-Robots-Tag':'noindex, nofollow',
   'Permissions-Policy':'camera=(), microphone=(), geolocation=()'
 }
-const json=data=>Response.json(data,{headers:{...headers,'Cache-Control':'no-store'}})
+const json=(data,status=200)=>Response.json(data,{status,headers:{...headers,'Cache-Control':'no-store'}})
 
 export default {
   async fetch(request,env){
     const {pathname,searchParams}=new URL(request.url)
+    if(pathname==='/api/scores'){
+      if(!['GET','POST'].includes(request.method))return new Response(null,{status:405,headers:{...headers,Allow:'GET, POST'}})
+      return handleScores(request,env,json)
+    }
     if(!['GET','HEAD'].includes(request.method))return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}})
     if(pathname==='/api/health')return json({app:'Tokyo Subway Simulator',status:'ok'})
     if(pathname==='/api/live'){

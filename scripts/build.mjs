@@ -39,5 +39,6 @@ const code=await readFile('dist/server/index.js','utf8')
 if(code.includes('node:fs')||code.includes('node:zlib')||code.includes('process.env.')||code.includes('__vite-browser-external'))
   throw Error('Server build contains local-only runtime dependencies')
 await writeFile('dist/server/wrangler.json',JSON.stringify({name:'tokyo-railways',main:'index.js',
- compatibility_date:'2026-05-01',assets:{directory:'../client',binding:'ASSETS',run_worker_first:['/','/index.html']}}))
+ compatibility_date:'2026-05-01',assets:{directory:'../client',binding:'ASSETS',run_worker_first:['/','/index.html']},
+ d1_databases:[{binding:'DB',database_name:'tokyo-subway-ranking'}]}))
 console.log('Client and Worker ready. Worker bytes',Buffer.byteLength(code))
