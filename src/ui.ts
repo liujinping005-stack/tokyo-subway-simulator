@@ -27,7 +27,7 @@ export function badge(line:Line, code=line.code, cls=''){
   return `<span class="badge ${cls}" style="--line:${line.color}" aria-label="${escape(label)}">${content}</span>`
 }
 export const operatorLabel=(code:string)=>`${operatorSvg(code)}${operatorName(code)}`
-export const identityNotice=()=>`<small>${tr('りゅう主席作','Unofficial fan project')}</small>`
+export const identityNotice=()=>`<small>${tr('りゅう主席が二次開発','Unofficial fan project')}</small>`
 export const jstatus=(src?:Feed['lines'][string])=>{
   const kind=!src||src.stale?'unknown':src.status
   const label=src?.stale?tr('更新停止','Stale'):kind==='normal'?tr('平常運転','Normal'):kind==='disrupted'?tr('運行情報あり','Alert'):src?.closed?tr('運転終了','Ended'):tr('未取得','No data')
