@@ -261,3 +261,5 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:23px
   .fictional #line-status{min-width:12px;min-height:28px}
   .fictional #line-status .status{font-size:0;gap:0;justify-content:center}
 }
+.author{font-size:12px;color:#c5cdd9;white-space:nowrap;letter-spacing:.02em}
+@media(max-width:975px){.author{display:none}}
