@@ -83,7 +83,9 @@ const services=new Map(Object.entries({
   '空港特急':'Airport Limited Express','快特':'Rapid Limited Express','空港快特':'Airport Rapid Limited Express',
   '通勤特急':'Commuter Limited Express','通勤急行':'Commuter Express','通勤快速':'Commuter Rapid',
   '準急':'Semi-Express','直通急行':'Through Express','座席指定急行':'Reserved-seat Express',
-  '座席指定特急':'Reserved-seat Limited Express','種別不明':'Service type unavailable'
+  '座席指定特急':'Reserved-seat Limited Express','種別不明':'Service type unavailable',
+  'アクセス特急':'Access Express','エアポート快特':'Airport Rapid Limited Express',
+  'Fライナー':'F-Liner','THライナー':'TH Liner','S-TRAIN':'S-TRAIN'
 }))
 export function serviceType(jp:string){
   const label=displayText(jp)

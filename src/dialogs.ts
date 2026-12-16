@@ -129,7 +129,7 @@ export function serviceDialog(net:Network,feed?:Feed){
   const refresh=tr('再取得','Refresh')
   modal(tr('運行状況','Service status'),`<div class="caption">${icon('Radio',16)}<span>${checked}</span><button data-do="refresh" title="${refresh}" aria-label="${refresh}">${icon('RefreshCw',16)}</button></div>
     ${operatorHeading('G')}${part(lines.filter(k=>!isToei(k)))}${operatorHeading('A')}${part(lines.filter(isToei))}
-    <p class="note">${tr('事業者名と路線名は架空です。運行状況と列車位置は別の情報です。遅れや運休の範囲は公式発表をご確認ください。','Operator and line names are fictional. Service updates and train positions come from separate feeds. Check official notices for delays and suspensions.')}</p>
+    <p class="note">${tr('事業者名と路線名は実在のものを表示していますが、鉄道事業者とは関係のない非公式の個人制作です。運行状況と列車位置は別の情報です。遅れや運休の範囲は公式発表をご確認ください。','Operator and line names are the real ones, but this is an unofficial fan project with no affiliation to the operators. Service updates and train positions come from separate feeds. Check official notices for delays and suspensions.')}</p>
     <button class="link-row" data-do="credits">${icon('Info',17)}${tr('配信元・推定方法','Data sources and estimates')}</button>`,'status')
 }
 function trainCount(n:number){
@@ -192,8 +192,8 @@ export function help(){
       '実データの列車から乗車した場合、等速の自動運転では駅・駅間の情報を参照し、巡航速度や停車時間を調整します。実際の位置と差が開いた場合や配信が途切れた場合は、シミュレーションを続けます。',
       'When you ride a live train at 1× speed, position reports help the simulator adjust cruising speed and time at stations. If the feed drops out or the two positions drift too far apart, the ride continues independently.')}</p>
     <h3>${tr('撮影する','Take a screenshot')}</h3><p>${tr(
-      '事業者名・路線名・記号は架空です。H キーか目のボタンで操作パネルを隠せます。右下の「非公式・個人制作」を押すと操作パネルが再表示されます。',
-      'Operator names, line names and symbols are fictional. Press H or select the eye icon to hide the controls. Select “Unofficial fan project” at the bottom right to bring them back.')}</p>
+      'H キーか目のボタンで操作パネルを隠せます。右下の「非公式・個人制作」を押すと操作パネルが再表示されます。',
+      'Press H or select the eye icon to hide the controls. Select “Unofficial fan project” at the bottom right to bring them back.')}</p>
     <h3>${tr('運転する','Drive')}</h3><p>${tr(
       'ドアを閉め、戸閉表示を確認してから力行します。速度を保つときは惰行へ。駅の手前では目安速度まで減速し、停止位置の前後 1.25 m 以内で停車してドアを開けます。',
       'Close the doors and wait for the cab display to read “Closed”. Apply power, then coast when you reach the target speed. Slow down as the target speed drops. Look for the black STOP sign with a colored stripe. The distance beside the station name counts down to your stopping point. Stop within 1.25 m of it, then open the doors.')}</p>
@@ -224,8 +224,8 @@ export function credits(){
   modal(tr('データ出典・ライセンス','Data sources and licenses'),`<div class="guide">
     <h3>${tr('非公式・個人制作','Unofficial fan project')}</h3>
     <p>${tr(
-      '鉄道事業者とは関係のない個人制作のシミュレーターです。ゲーム内の事業者名・路線名・記号は架空です。駅名や経路は東京の地下鉄に基づいています。データ提供元と資料名は正式名称で記載しています。',
-      'This independent simulator has no affiliation with any railway operator. It uses fictional operators, line names and symbols. Station names and routes follow Tokyo’s subway network. These credits use the official names of data providers and sources.')}</p>
+      '鉄道事業者とは関係のない個人制作のシミュレーターです。ゲーム内の事業者名・路線名は実在のものを表示しています。駅名や経路は東京の地下鉄に基づいています。データ提供元と資料名は正式名称で記載しています。',
+      'This independent simulator has no affiliation with any railway operator. It shows the real operator and line names. Station names and routes follow Tokyo’s subway network. These credits use the official names of data providers and sources.')}</p>
     <h3>${tr('運行情報','Service information')}</h3>
     <p>${tr(
       `東京メトロの運行状態は${metro}の発表を参照。東京メトロの個別列車位置は配信を受けていません。通常は公表本数や過去の運行統計から推定しています。`,

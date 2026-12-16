@@ -1,5 +1,7 @@
 /** Display identities only. Never use these strings as routing or feed keys. */
-// The shared build always renders fictional names, regardless of the URL or saved preferences.
+// Names are fixed at build time, never by URL or saved preference. Set REAL_NAMES to false
+// to show the fictional operators and lines instead.
+const REAL_NAMES = true
 // Source names below only translate live messages. Feed identifiers remain unchanged.
 type Label = { name:string; en:string; operator:string; operatorEn:string; short:string }
 const real = new Map<string, Label>(), fictional = new Map<string, Label>()
@@ -21,26 +23,29 @@ const routes = [
 ]
 for (const [code, name, en, short, photoName, photoEn] of routes) {
   const city = ['A','I','S','E'].includes(code)
-  real.set(code, { name, en, operator:city ? '都営地下鉄' : '東京メトロ',
+  real.set(code, { name:code === 'Mb' ? '丸ノ内線 方南町支線' : name,
+    en:code === 'Mb' ? 'Marunouchi Line Honancho Branch' : en, operator:city ? '都営地下鉄' : '東京メトロ',
     operatorEn:city ? 'Toei Subway' : 'Tokyo Metro', short:code })
   fictional.set(code, { name:photoName, en:photoEn, operator:city ? '武蔵都市交通' : '都心高速鉄道',
     operatorEn:city ? 'Musashi City Transit' : 'Toshin Rapid Railway', short })
 }
 
+const labels = REAL_NAMES ? real : fictional
 const routeKey = (code:string) => code.replace(/-?\d{2}$/, '')
 export function displayLine(code:string):Label {
-  return fictional.get(routeKey(code)) ??
+  return labels.get(routeKey(code)) ??
     { name:code, en:code, operator:'', operatorEn:'', short:code }
 }
 export function displayCode(code:string) {
   const key = routeKey(code)
-  const label = fictional.get(key)
+  const label = labels.get(key)
   return label ? label.short + code.slice(key.length) : code
 }
 
 // Operate on rendered notices, never on source records, stop names, licences
 // or the credits page. Preserve vehicle numbers and ordinary place names.
 export function displayText(text:string) {
+  if (REAL_NAMES) return text.replace(/丸の内線/g, '丸ノ内線')
   const a = fictional.get('G')!, b = fictional.get('A')!
   let converted = text
     .replace(/東京地下鉄株式会社|東京メトロ|東京地下鉄/g, a.operator)
@@ -115,13 +120,20 @@ const musashi = {
   color:'#384395',
   paths:['M9 73L35 24H47L61 51L54 64L41 39L24 73Z', 'M38 73L64 24H74L92 73H78L68 42L52 73Z'],
 }
-const symbol = (code:string) => fictional.get(routeKey(code))?.operator === '武蔵都市交通' ? musashi : toshin
+// Plain tiles with one kanji for the real operators, so no official logo is imitated.
+const plainMetro = { color:'#566274', paths:[] as string[], glyph:'地' }
+const plainToei = { color:'#566274', paths:[] as string[], glyph:'都' }
+const symbol = (code:string): { color:string; paths:string[]; glyph?:string } => {
+  const toei = labels.get(routeKey(code))?.operator
+  if (REAL_NAMES) return toei === '都営地下鉄' ? plainToei : plainMetro
+  return toei === '武蔵都市交通' ? musashi : toshin
+}
 export function operatorSvg(code:string) {
-  const {color,paths} = symbol(code)
-  return `<svg class="operator-symbol" aria-hidden="true" width="18" height="18" viewBox="0 0 100 100"><rect x="2" y="2" width="96" height="96" rx="20" fill="${color}" stroke="#ffffff80" stroke-width="3"/>${paths.map(path=>`<path d="${path}" fill="white"/>`).join('')}</svg>`
+  const {color,paths,glyph} = symbol(code)
+  return `<svg class="operator-symbol" aria-hidden="true" width="18" height="18" viewBox="0 0 100 100"><rect x="2" y="2" width="96" height="96" rx="20" fill="${color}" stroke="#ffffff80" stroke-width="3"/>${paths.map(path=>`<path d="${path}" fill="white"/>`).join('')}${glyph ? `<text x="50" y="51" text-anchor="middle" dominant-baseline="central" font-size="64" font-weight="700" fill="white" font-family="'Noto Sans JP Variable','Yu Gothic UI',sans-serif">${glyph}</text>` : ''}</svg>`
 }
 export function drawOperator(c:CanvasRenderingContext2D, code:string, x:number, y:number, halfSize:number) {
-  const {color,paths} = symbol(code)
+  const {color,paths,glyph} = symbol(code)
   c.save()
   c.translate(x-halfSize, y-halfSize)
   c.scale(halfSize/50,halfSize/50)
@@ -130,5 +142,10 @@ export function drawOperator(c:CanvasRenderingContext2D, code:string, x:number, 
   c.lineWidth = 3; c.strokeStyle = '#ffffffbc'; c.stroke()
   c.fillStyle = '#fff'
   for (const path of paths) c.fill(new Path2D(path))
+  if (glyph) {
+    c.font = '700 64px "Noto Sans JP Variable","Yu Gothic UI",sans-serif'
+    c.textAlign = 'center'; c.textBaseline = 'middle'
+    c.fillText(glyph, 50, 51)
+  }
   c.restore()
 }

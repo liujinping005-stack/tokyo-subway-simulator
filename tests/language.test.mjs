@@ -23,14 +23,15 @@ test('URL, preference, browser and non-browser defaults in order', () => {
   assert.equal(resolveLanguage('',null,[]),'ja')
 })
 
-test('both locales use the same fictional line IDs and all stop names',()=>{
+test('both locales use the same line IDs and all stop names',()=>{
   const ja=lineList(net)
   setLanguage('en')
   try {
     const en=lineList(net)
-    assert.match(en,/Aoyama Line/)
-    assert.match(en,/Toshin Loop Line/)
-    assert.doesNotMatch(en,/Tokyo Metro|Toei Subway|Ginza Line|Oedo Line/)
+    assert.match(en,/Ginza Line/)
+    assert.match(en,/Oedo Line/)
+    assert.match(en,/Tokyo Metro/)
+    assert.match(en,/Toei Subway/)
     let n=0
     for(const code of branches){
       const line=net[code]
@@ -42,13 +43,12 @@ test('both locales use the same fictional line IDs and all stop names',()=>{
         assert.equal(stationName(stop),stop.en)
         assert.equal(place(stop.name),stop.en)
         assert.doesNotMatch(stop.en,japanese)
-        assert.notEqual(displayCode(stop.code),stop.code)
         n++
       }
     }
     assert.equal(n,293)
     const moment=stationRows(net,'G',[8])
-    assert.match(moment,/AY09/)
+    assert.match(moment,/G09/)
     assert.match(moment,/Ginza/)
     assert.deepEqual(optionsAt(net,'銀座').map(p=>p.line.code),['G','M','H'])
   }finally{setLanguage('ja')}
@@ -70,7 +70,7 @@ test('through destinations, timetable trips and train categories use passenger-f
     const v={line:'A',id:'live-A-993',from:8,to:9,number:'993',basis:'live',delay:120,type:typeName('odpt.TrainType:Toei.AccessExpress'),destination,destinationIndex:19}
     const html=trainRows(net,[v])
     assert.match(html,/Haneda Airport Terminals 1 &amp; 2/)
-    assert.match(html,/Airport Limited Express/)
+    assert.match(html,/Access Express/)
     assert.match(html,/Live \(interpolated\)/)
     assert.ok(rowText(v,net.A).includes(net.A.stops[8].en))
     assert.match(basis({...v,basis:'pattern'}),/Frequency estimate/)
