@@ -49,6 +49,7 @@ export function renderChrome(onMap=false){
       <button data-do="status" aria-label="${tr('運行状況','Service status')}">${icon('Activity',19)}<span>${tr('運行状況','Service status')}</span><i id="service-alert" hidden></i></button>
     </nav>
     <div class="tools">
+    <span class="author">by PREISDENT LIU</span>
       <button id="online" data-do="status"><i></i><span>${tr('接続中','Connecting')}</span></button>
       <div class="tokyo-time"><time id="jst"></time><span>JST</span></div>
       <div class="languages" role="group" aria-label="${tr('表示言語','Language')}">
