@@ -2,6 +2,7 @@ import {getLive} from '../server/live.mjs'
 import shell from 'virtual:game-index'
 import {pageMeta} from '../src/page-meta.ts'
 import {handleScores} from './ranking.js'
+export {PadRoom} from './pad-room.js'
 
 // Link previews cannot depend on JavaScript, cookies or the player's preferences.
 const englishShell=shell.replace('lang="ja"','lang="en"')
@@ -35,7 +36,15 @@ export default {
         return Response.json({error:'feed_unavailable'},{status:503,headers:{...headers,'Cache-Control':'no-store'}})
       }
     }
-    if(pathname==='/'||pathname==='/index.html'){
+    if(pathname.startsWith('/api/pad/')){
+      const code=pathname.slice(9)
+      if(!/^\d{6}$/.test(code)||request.headers.get('Upgrade')!=='websocket')return new Response('Bad request',{status:400,headers})
+      const origin=request.headers.get('Origin')
+      if(origin&&origin!==new URL(request.url).origin)return new Response('Forbidden',{status:403,headers})
+      if(!env?.PAD)return new Response('Unavailable',{status:503,headers})
+      return env.PAD.get(env.PAD.idFromName(code)).fetch(request)
+    }
+    if(pathname==='/'||pathname==='/index.html'||pathname==='/pad'){
       const html=searchParams.get('lang')?.toLowerCase()==='en'?englishShell:shell
       return new Response(request.method==='HEAD'?null:html,{headers:{...headers,
         'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'}})
