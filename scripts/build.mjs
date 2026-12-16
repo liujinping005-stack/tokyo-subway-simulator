@@ -33,12 +33,16 @@ await build({...common,publicDir:false,plugins:[{
 }],build:{
   outDir:'dist/server',emptyOutDir:true,target:'es2022',minify:true,
   lib:{entry:resolve('worker/index.js'),formats:['es'],fileName:()=> 'index.js'},
-  rolldownOptions:{output:{codeSplitting:false}}
+  rolldownOptions:{external:['cloudflare:workers'],output:{codeSplitting:false}}
 }})
 const code=await readFile('dist/server/index.js','utf8')
 if(code.includes('node:fs')||code.includes('node:zlib')||code.includes('process.env.')||code.includes('__vite-browser-external'))
   throw Error('Server build contains local-only runtime dependencies')
+if(!/export\s*\{[^}]*\bPadRoom\b/.test(code)&&!/export\s+class\s+PadRoom/.test(code))
+  throw Error('Server build does not export the PadRoom Durable Object')
 await writeFile('dist/server/wrangler.json',JSON.stringify({name:'tokyo-railways',main:'index.js',
- compatibility_date:'2026-05-01',assets:{directory:'../client',binding:'ASSETS',run_worker_first:['/','/index.html']},
- d1_databases:[{binding:'DB',database_name:'tokyo-subway-ranking'}]}))
+ compatibility_date:'2026-05-01',assets:{directory:'../client',binding:'ASSETS',run_worker_first:['/','/index.html','/pad']},
+ d1_databases:[{binding:'DB',database_name:'tokyo-subway-ranking'}],
+ durable_objects:{bindings:[{name:'PAD',class_name:'PadRoom'}]},
+ migrations:[{tag:'v1',new_sqlite_classes:['PadRoom']}]}))
 console.log('Client and Worker ready. Worker bytes',Buffer.byteLength(code))

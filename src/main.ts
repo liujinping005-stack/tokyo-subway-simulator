@@ -4,6 +4,7 @@ import '@fontsource/barlow-condensed/600.css'
 import './style.css'
 import './language.css'
 import './ranking.css'
+import './remote.css'
 import {lines,loadNetwork,mainCode,home,jst,optionsAt,terminal,routeName,destName,destIndex,progressAt,type Feed,type Journey,type Vehicle,type Dir,type Line} from './lines.ts'
 import {RailMap,type Pick} from './map.ts'
 import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,showError,escape,basis,rowText,volumeIcon,clockText,operatorLabel,type Preferences} from './ui.ts'
@@ -11,6 +12,7 @@ import {displayCode,displayLine,displayText} from './identity.ts'
 import {search,stationDialog,modal,lineList,trainDialog,settings,serviceDialog,directions,help,credits} from './dialogs.ts'
 import {shell,renderChrome} from './shell.ts'
 import {namePrompt,playerName,rankingDialog,submitScore} from './ranking.ts'
+import {remote,padDialog,resumePad} from './remote.ts'
 import {tr,isEnglish,applyDocumentLanguage,setLanguage,stationName,lineName,operatorName,place,modelName,type Language} from './i18n.ts'
 import type {Mode} from './simulation.ts'
 import type {Game} from './game.ts'
@@ -291,7 +293,7 @@ async function init(){
       if(token!==request){void audio?.close();return}
       const game=new Game(net,plan,mode,audio,{
         back,chart,restart:(m,p)=>void play(m,p),
-        settings:()=>{settings();tools()},help,ranking:()=>rankingDialog(net),score:submitScore,
+        settings:()=>{settings();tools()},help,ranking:()=>rankingDialog(net),pad:padDialog,score:submitScore,
         message:text=>$('#loading-message').textContent=displayText(text),
         full,sound,vehicles:()=>({vehicles,now:feed?.now??0})
       })
@@ -342,6 +344,7 @@ async function init(){
       case 'ride':void play(k);break
       case 'drive':if(playerName()===null)namePrompt(()=>void play(k));else void play(k);break
       case 'ranking':rankingDialog(net);break
+      case 'pad':padDialog();break
       case 'cancel-load':back();break
     }
   }
@@ -401,13 +404,18 @@ async function init(){
     else if(Date.now()-lastRequest>15000)void poll()
   })
   clock();setInterval(clock,500)
+  remote.onCommand=cmd=>active?.remote(cmd)
+  setInterval(()=>remote.send({t:'state',...(active?active.padState():{g:'idle' as const})}),200)
+  resumePad()
   renderCard();tools();void poll()
 }
+const padPage=location.pathname==='/pad'
 // Offline play: the worker stores the whole game after the first visit.
-if('serviceWorker' in navigator&&import.meta.env.PROD){
+if(!padPage&&'serviceWorker' in navigator&&import.meta.env.PROD){
   navigator.serviceWorker.addEventListener('message',e=>{
     if(e.data?.type==='offline-ready')toast(tr('オフライン用に保存しました。次回から通信なしでも遊べます。','Saved for offline play. Next time it works without a connection.'),5000)
   })
   addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})})
 }
-init().catch(e=>{console.error(e);app.textContent=tr('起動できませんでした。サーバーの接続と地図ファイルを確認してください。','Unable to load the map. Check your connection and reload the page.')})
+if(padPage)void import('./pad.ts').then(m=>m.start()).catch(e=>{console.error(e);app.textContent='Unable to start the controller. Reload the page.'})
+else init().catch(e=>{console.error(e);app.textContent=tr('起動できませんでした。サーバーの接続と地図ファイルを確認してください。','Unable to load the map. Check your connection and reload the page.')})

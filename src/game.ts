@@ -6,6 +6,7 @@ export interface Host {
   restart:(mode:Mode,plan:Journey)=>void
   help:()=>void
   ranking:()=>void
+  pad:()=>void
   score:(entry:Submit)=>Promise<Placed|null>
   settings:()=>void
   message:(text:string)=>void
@@ -19,11 +20,12 @@ import {loadTracks,Course} from './course.ts'
 import {Simulation} from './simulation.ts'
 import {loadLegTimes} from './legtimes.ts'
 import type {Placed,Submit} from './ranking.ts'
+import type {PadCommand,PadState} from './remote.ts'
 import {RailWorld} from './scene/world.ts'
 import {RailAudio} from './audio.ts'
 import {Hud,views} from './hud.ts'
 import {$,prefs,toast,savePrefs} from './ui.ts'
-import {tr} from './i18n.ts'
+import {tr,stationName} from './i18n.ts'
 import './hud.css'
 
 /** Own one local copy of a service. A later live observation must never
@@ -184,6 +186,7 @@ export class Game {
       case 'settings':this.host.settings();return
       case 'help':this.host.help();return
       case 'ranking':this.host.ranking();return
+      case 'pad':this.host.pad();return
       case 'full':this.host.full();return
       case 'sound':this.host.sound();return
     }
@@ -217,6 +220,21 @@ export class Game {
         break
     }
     this.hud.update(this.rate)
+  }
+  /** A command from the phone controller. Only a manual drive that is running accepts it. */
+  remote(cmd:PadCommand){
+    const s=this.sim
+    if(!s||this.stage!=='on'||s.mode==='ride')return
+    if(cmd.t==='notch'){s.setNotch(cmd.v);this.hud.update(this.rate)}
+    else this.action('door')
+  }
+  padState():PadState{
+    const s=this.sim
+    if(!s||this.stage==='loading'||this.stage==='off')return {g:'idle'}
+    const g=this.stage==='on'?'on':this.stage==='pause'?'pause':'other'
+    const nearTerminus=s.current.index===s.final.index
+    return {g,m:s.mode,v:Math.round(s.velocity),lim:Math.round(s.lineSpeed),n:s.notch,ph:s.phase,
+      d:Math.round(s.remaining),st:stationName(nearTerminus||s.stopped?s.current.stop:s.target.stop)}
   }
   key(ev:KeyboardEvent){
     if(this.stage==='off'||this.stage==='loading')return

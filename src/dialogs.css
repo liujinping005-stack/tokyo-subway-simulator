@@ -1,7 +1,7 @@
 dialog.glass{width:min(484px,calc(100% - 32px));padding:0;margin:auto;max-height:86dvh;color:#f0f4f8;overflow:hidden;box-shadow:0 24px 90px #0009;background:#151c26;user-select:text}
 dialog.glass[open]{display:flex;flex-direction:column}
 dialog::backdrop{background:#050b1399;backdrop-filter:blur(5px)}
-#modal[data-kind="status"],#modal[data-kind="credits"]{width:min(560px,calc(100% - 32px))}
+#modal[data-kind="status"],#modal[data-kind="credits"],#modal[data-kind="pad"]{width:min(560px,calc(100% - 32px))}
 .dialog-head,.caption,.list-row,.link-row,.pills,.slider,.check,.searchbox{display:flex;align-items:center}
 .dialog-head{justify-content:space-between;flex:none;padding:14px 15px 14px 22px;border-bottom:1px solid var(--stroke)}
 .dialog-head h2{font-size:18px;font-weight:720;margin:0}
