@@ -175,6 +175,7 @@ export function settings(){
     <h3>${tr('グラフィック','Graphics')}</h3>${pills('quality',[['auto',tr('自動','Auto')],['high',tr('高画質','High')],['low',tr('軽量','Low')]])}
     <h3>${tr('地上の光','Outdoor lighting')}</h3>${pills('light',[['real',tr('東京の時刻','Tokyo time')],['day',tr('昼','Day')],['dusk',tr('夕方','Dusk')],['night',tr('夜','Night')]])}
     <h3>${tr('走行時の揺れ','Camera shake')}</h3>${pills('shake',toggle)}
+    <h3>${tr('車内放送（まもなく・ドア閉まります）','Announcements (approach, doors closing)')}</h3>${pills('announce',toggle)}
     <h3>${tr('手動運転のブレーキ補助','Brake assist in Drive mode')}</h3>${pills('assist',toggle)}
     <p class="note">${tr('補助を有効にすると、カーブや駅の手前で自動的に減速します。発車・力行・ドアは手動です。','Brake assist slows the train before curves and stations. You still control departures, power and doors.')}</p>
     <button class="link-row" data-do="help">${icon('CircleHelp',17)}${tr('遊び方と操作','How to play')}</button>
@@ -199,7 +200,7 @@ export function help(){
       'Close the doors and wait for the cab display to read “Closed”. Apply power, then coast when you reach the target speed. Slow down as the target speed drops. Look for the black STOP sign with a colored stripe. The distance beside the station name counts down to your stopping point. Stop within 1.25 m of it, then open the doors.')}</p>
     <div class="keys">${[
       ['ドア開閉','Open or close doors','Space'],['力行側へ','More power','↑ / W'],['ブレーキ側へ','More braking','↓ / S'],
-      ['惰行に戻す','Coast','N'],['非常ブレーキ','Emergency brake','B'],['視点を切り替え','Change view','V / 1–5'],
+      ['惰行に戻す','Coast','N'],['非常ブレーキ','Emergency brake','B'],['警笛（押している間）','Horn (hold)','E'],['視点を切り替え','Change view','V / 1–5'],
       ['見回し・ズーム','Look around or zoom',tr('ドラッグ・ホイール','Drag / scroll')],['視点を戻す','Reset view','R'],
       ['乗車と運転を交代','Switch between Ride and Drive','C'],['速度倍率を変更','Change simulation speed','T'],
       ['停車駅・路線の高低差','Stops and elevation profile','L'],['運行マップと走行を切り替え','Toggle network map','G'],

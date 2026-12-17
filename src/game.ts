@@ -23,6 +23,7 @@ import type {Placed,Submit} from './ranking.ts'
 import type {PadCommand,PadState} from './remote.ts'
 import {RailWorld} from './scene/world.ts'
 import {RailAudio} from './audio.ts'
+import {Cues} from './cues.ts'
 import {Hud,views} from './hud.ts'
 import {$,prefs,toast,savePrefs} from './ui.ts'
 import {tr,stationName} from './i18n.ts'
@@ -33,6 +34,7 @@ import './hud.css'
 export class Game {
   audioContext?:AudioContext
   private audio:RailAudio
+  private cues:Cues
   private net:Network
   private plan:Journey
   private mode:Mode
@@ -56,7 +58,7 @@ export class Game {
   private light=prefs.light
   constructor(net:Network,plan:Journey,mode:Mode,audio:AudioContext|undefined,host:Host){
     this.net=net;this.plan={...plan};this.mode=mode;this.host=host
-    this.audioContext=audio;this.audio=new RailAudio(audio,plan.line)
+    this.audioContext=audio;this.audio=new RailAudio(audio,plan.line);this.cues=new Cues(audio,plan.line.code)
     this.game=$('#game')
   }
   async open(){
@@ -68,6 +70,7 @@ export class Game {
     this.sim.driverAssist=prefs.assist
     this.sim.events=name=>{
       this.audio.event(name,this.sim)
+      this.cues.event(name,this.sim)
       if(name==='arrival'){this.hud.arrival();this.report()}
     }
     this.hud=new Hud(this.game,this.sim,Date.now())
@@ -126,7 +129,10 @@ export class Game {
     const signal=this.abort.signal
     const resize=()=>{this.world.resize();if(this.stage!=='loading')this.world.render()}
     window.addEventListener('resize',resize,{signal})
-    window.addEventListener('keyup',e=>this.keys.delete(e.code),{signal})
+    window.addEventListener('keyup',e=>{this.keys.delete(e.code);if(e.code==='KeyE')this.cues.horn(false)},{signal})
+    window.addEventListener('blur',()=>this.cues.horn(false),{signal})
+    this.game.addEventListener('pointerdown',e=>{if((e.target as HTMLElement).closest('[data-horn]')&&this.stage==='on'){e.preventDefault();this.cues.horn(true)}},{signal})
+    for(const type of ['pointerup','pointercancel'])window.addEventListener(type,()=>this.cues.horn(false),{signal})
     window.addEventListener('blur',()=>{this.keys.clear();this.clearRepeat()},{signal})
     window.addEventListener('pointerup',this.clearRepeat,{signal})
     window.addEventListener('pointercancel',this.clearRepeat,{signal})
@@ -225,7 +231,8 @@ export class Game {
   remote(cmd:PadCommand){
     const s=this.sim
     if(!s||this.stage!=='on'||s.mode==='ride')return
-    if(cmd.t==='notch'){s.setNotch(cmd.v);this.hud.update(this.rate)}
+    if(cmd.t==='horn')this.cues.horn(cmd.on)
+    else if(cmd.t==='notch'){s.setNotch(cmd.v);this.hud.update(this.rate)}
     else this.action('door')
   }
   padState():PadState{
@@ -245,6 +252,7 @@ export class Game {
       return
     }
     if(this.stage!=='on')return
+    if(code==='KeyE'){if(!ev.repeat)this.cues.horn(true);return}
     if(this.sim.mode==='ride'&&['KeyW','KeyS','KeyA','KeyD'].includes(code)){
       this.keys.add(code);return
     }
@@ -263,7 +271,7 @@ export class Game {
   private pause(end=false){
     if(this.hud.hidden)this.hud.toggle()
     this.stage=end?'finish':'pause'
-    this.keys.clear();this.clearRepeat();this.playAudio()
+    this.keys.clear();this.clearRepeat();this.cues.stop();this.playAudio()
     this.hud.pause(end)
   }
   autoPause(){
@@ -310,7 +318,7 @@ export class Game {
   }
   dispose(reuseAudio=false){
     this.stage='off';this.abort.abort();cancelAnimationFrame(this.raf);this.clearRepeat()
-    this.audio.dispose()
+    this.audio.dispose();this.cues.stop()
     if(!reuseAudio)void this.audioContext?.close().catch(()=>{})
     this.world?.dispose();this.game.replaceChildren()
   }

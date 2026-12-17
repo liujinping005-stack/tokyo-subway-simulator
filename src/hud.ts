@@ -106,6 +106,7 @@ export class Hud {
               <time id="watch"></time>
               <button id="time-rate" class="ib" data-act="speed" title="${tr('時間倍率（T）','Simulation speed (T)')}">1×</button>
               ${act('pause',tr('一時停止（P）','Pause (P)'),'Pause')}${action('sound','Volume2',tr('サウンド（M）','Toggle sound (M)'),18,'sound')}
+              <button class="ib" data-horn type="button" title="${tr('警笛（押している間・E）','Horn (hold, E)')}" aria-label="${tr('警笛','Horn')}">${icon('BellRing',18)}</button>
               ${act('hide',tr('HUD 表示切り替え（H）','Toggle HUD (H)'),'EyeOff')}
               ${act('pause',tr('メニュー（Esc）','Menu (Esc)'),'Settings','game-settings')}
               ${act('chart',tr('現在地と運行マップ（G）','Show my position on the network map (G)'),'MapIcon')}

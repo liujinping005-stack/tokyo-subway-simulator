@@ -54,6 +54,7 @@ function run(app:HTMLElement,code:string){
     </section>
     <section class="pad-keys">
       <button id="door" type="button" class="door">${tr('ドア','Door')}</button>
+      <button id="horn" type="button" class="horn">${tr('警笛','Horn')}<small>${tr('押している間','Hold')}</small></button>
       <button id="neutral" type="button">N<small>${tr('惰行','Coast')}</small></button>
       <button id="eb" type="button" class="eb">${tr('非常','EB')}<small>${tr('ブレーキ','Brake')}</small></button>
     </section>
@@ -94,6 +95,10 @@ function run(app:HTMLElement,code:string){
   track.addEventListener('contextmenu',e=>e.preventDefault())
 
   const press=(sel:string,fn:()=>void)=>$(sel).addEventListener('pointerdown',ev=>{ev.preventDefault();wake();buzz(14);fn()})
+  const hornKey=$('#horn')
+  const horn=(on:boolean)=>{send({t:'horn',on});hornKey.classList.toggle('held',on)}
+  hornKey.addEventListener('pointerdown',ev=>{ev.preventDefault();hornKey.setPointerCapture(ev.pointerId);wake();buzz(14);horn(true)})
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])hornKey.addEventListener(type,()=>{if(hornKey.classList.contains('held'))horn(false)})
   press('#neutral',()=>command(0))
   press('#eb',()=>command(-9))
   press('#door',()=>send({t:'door'}))

@@ -4,7 +4,7 @@ import {modal} from './dialogs.ts'
 import {tr} from './i18n.ts'
 
 /** What a phone may ask the game to do. Anything else is ignored. */
-export type PadCommand={t:'notch';v:number}|{t:'door'}
+export type PadCommand={t:'notch';v:number}|{t:'door'}|{t:'horn';on:boolean}
 /** What the game tells the phone, about five times a second. */
 export type PadState={
   g:'idle'|'on'|'pause'|'other'
@@ -51,6 +51,7 @@ function parse(data:unknown):PadCommand|null{
   try{m=JSON.parse(data)}catch{return null}
   if(m?.t==='notch'&&Number.isFinite(m.v))return {t:'notch',v:Math.max(-9,Math.min(5,Math.round(m.v)))}
   if(m?.t==='door')return {t:'door'}
+  if(m?.t==='horn')return {t:'horn',on:m.on===true}
   return null
 }
 
@@ -68,6 +69,7 @@ export function connectPad(){
   ws.onmessage=ev=>{
     if(typeof ev.data==='string'&&ev.data.startsWith('{"t":"presence"')){
       try{phones=Number(JSON.parse(ev.data).pads)||0}catch{}
+      if(!phones)remote.onCommand({t:'horn',on:false})
       notify();return
     }
     const cmd=parse(ev.data)
