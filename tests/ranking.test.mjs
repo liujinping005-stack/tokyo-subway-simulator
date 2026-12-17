@@ -1,7 +1,7 @@
-import {test} from 'node:test'
+import {test,mock} from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {handleScores,handleAccount,cleanName} from '../worker/ranking.js'
+import {handleScores,handleAccount,handlePlay,cleanName} from '../worker/ranking.js'
 
 // A small D1 look-alike over node:sqlite so the real SQL runs.
 function fakeD1(){
@@ -125,6 +125,31 @@ test('a player record lists every station, best first',async()=>{
   assert.equal(d.name,'Aki');assert.equal(d.stops,2);assert.equal(d.avg,87.5)
   assert.deepEqual(d.scores.map(r=>[r.line,r.stop,r.score]),[['A',3,95],['G',1,80]])
   assert.equal((await get(env,'?player=Nobody')).status,404)
+})
+test('play time adds up beats into stretches and reports today only',async()=>{
+  const env={DB:fakeD1()}
+  const {token}=await login(env,'Taro')
+  const beat=t=>{mock.method(Date,'now',()=>t*1000);return handlePlay(new Request(origin+'/api/play',{method:'POST',headers:{Authorization:'Bearer '+token}}),env,reply)}
+  const midnight=1_800_000_000-(1_800_000_000%86400)   // an arbitrary day boundary
+  try{
+    for(let t=midnight+3600;t<=midnight+3600+600;t+=20)assert.equal((await beat(t)).status,200)   // 10 min
+    for(let t=midnight+7200;t<=midnight+7200+300;t+=20)await beat(t)                          // 5 min, later
+    await beat(midnight-1000)                                                                // yesterday-ish: a single stray beat
+    mock.method(Date,'now',()=>(midnight+9000)*1000)
+    const d=await (await get(env,'?player=Taro&since='+midnight)).json()
+    assert.equal(d.today.windows.length,2)
+    assert.deepEqual(d.today.windows.map(w=>[w.from-midnight,w.to-midnight]),[[3600,4200],[7200,7500]])
+    assert.equal(d.today.seconds,900)
+    assert.equal((await (await get(env,'?player=Taro')).json()).today,null,'no since → no play data')
+    const tomorrow=await (await get(env,'?player=Taro&since='+(midnight+86400))).json()
+    assert.equal(tomorrow.today.seconds,0)
+  }finally{mock.restoreAll()}
+})
+test('play beats need a session',async()=>{
+  const env={DB:fakeD1()}
+  assert.equal((await handlePlay(new Request(origin+'/api/play',{method:'POST'}),env,reply)).status,401)
+  assert.equal((await handlePlay(new Request(origin+'/api/play',{method:'POST',headers:{Authorization:'Bearer '+'1'.repeat(64)}}),env,reply)).status,401)
+  assert.equal((await handlePlay(new Request(origin+'/api/play',{method:'POST'}),{},reply)).status,503)
 })
 test('rejects implausible or malformed submissions',async()=>{
   const env={DB:fakeD1()}

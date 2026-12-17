@@ -11,7 +11,7 @@ import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,showError,escape,b
 import {displayCode,displayLine,displayText} from './identity.ts'
 import {search,stationDialog,modal,lineList,trainDialog,settings,serviceDialog,directions,help,credits} from './dialogs.ts'
 import {shell,renderChrome} from './shell.ts'
-import {loginDialog,signedIn,skippedLogin,rankingDialog,submitScore} from './ranking.ts'
+import {loginDialog,signedIn,skippedLogin,rankingDialog,submitScore,trackPlayTime} from './ranking.ts'
 import {remote,padDialog,resumePad} from './remote.ts'
 import {tr,isEnglish,applyDocumentLanguage,setLanguage,stationName,lineName,operatorName,place,modelName,type Language} from './i18n.ts'
 import type {Mode} from './simulation.ts'
@@ -407,6 +407,7 @@ async function init(){
   remote.onCommand=cmd=>active?.remote(cmd)
   setInterval(()=>remote.send({t:'state',...(active?active.padState():{g:'idle' as const})}),200)
   resumePad()
+  trackPlayTime(()=>active?.padState().g==='on')
   renderCard();tools();void poll()
   if(!signedIn()&&!skippedLogin())loginDialog()
 }

@@ -25,8 +25,13 @@ const SETUP = [
     fails INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sessions(
     token TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE, at INTEGER NOT NULL)`,
-  'CREATE INDEX IF NOT EXISTS sessions_name ON sessions(name, at)'
+  'CREATE INDEX IF NOT EXISTS sessions_name ON sessions(name, at)',
+  `CREATE TABLE IF NOT EXISTS plays(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE, start INTEGER NOT NULL, end INTEGER NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS plays_name ON plays(name, end)'
 ]
+const PLAY_GAP = 75          // beats this close together belong to the same stretch of play
+const PLAY_KEEP = 35 * 24 * 3600
 const ready = new WeakMap()
 const encoder = new TextEncoder()
 
@@ -120,7 +125,7 @@ export async function handleScores(request, env, reply) {
     const url = new URL(request.url)
     if (request.method === 'POST') return await submit(request, url, db, reply)
     const who = url.searchParams.get('player')
-    return who ? await detail(cleanName(who), db, reply) : await board(url, db, reply)
+    return who ? await detail(cleanName(who), url, db, reply) : await board(url, db, reply)
   } catch {
     return reply({ error: 'ranking_unavailable' }, 503)
   }
@@ -140,7 +145,7 @@ async function board(url, db, reply) {
 }
 
 /** Everything one player has recorded, best score first. */
-async function detail(name, db, reply) {
+async function detail(name, url, db, reply) {
   const player = name && await db.prepare('SELECT name FROM players WHERE name = ?').bind(name).first()
   if (!player) return reply({ error: 'not_found' }, 404)
   const rows = await db.prepare(
@@ -148,8 +153,40 @@ async function detail(name, db, reply) {
   const total = rows.results.reduce((a, r) => a + r.score, 0)
   return reply({
     name: player.name, min: MIN_STOPS, stops: rows.results.length,
-    avg: rows.results.length ? Math.round(total / rows.results.length * 10) / 10 : 0, scores: rows.results
+    avg: rows.results.length ? Math.round(total / rows.results.length * 10) / 10 : 0, scores: rows.results,
+    today: await playedToday(player.name, Number(url.searchParams.get('since')), db)
   })
+}
+
+/** Play time since `since` (the viewer's local midnight) and the stretches it was made of. */
+async function playedToday(name, since, db) {
+  if (!Number.isInteger(since) || since < 1e9 || since > now() + 86400) return null
+  const rows = await db.prepare('SELECT start, end FROM plays WHERE name = ? AND end > ? AND start < ? ORDER BY start').bind(name, since, since + 86400).all()
+  const windows = rows.results.map(r => ({ from: Math.max(r.start, since), to: Math.min(r.end, since + 86400) })).filter(w => w.to - w.from >= 15)
+  return { seconds: windows.reduce((a, w) => a + (w.to - w.from), 0), windows: windows.slice(-24) }
+}
+
+/** A beat from a signed-in browser that is actively playing; consecutive beats form one stretch. */
+export async function handlePlay(request, env, reply) {
+  const db = env?.DB
+  if (!db) return reply({ error: 'ranking_unavailable' }, 503)
+  try {
+    await setup(db)
+    if (!sameOrigin(request, new URL(request.url))) return reply({ error: 'forbidden' }, 403)
+    const name = await sessionName(request, db)
+    if (!name) return reply({ error: 'login_required' }, 401)
+    const t = now()
+    const last = await db.prepare('SELECT id, end FROM plays WHERE name = ? ORDER BY end DESC LIMIT 1').bind(name).first()
+    if (last && t - last.end <= PLAY_GAP) {
+      if (t - last.end >= 5) await db.prepare('UPDATE plays SET end = ? WHERE id = ?').bind(t, last.id).run()
+    } else {
+      await db.prepare('INSERT INTO plays(name, start, end) VALUES(?, ?, ?)').bind(name, t, t).run()
+      await db.prepare('DELETE FROM plays WHERE name = ? AND end < ?').bind(name, t - PLAY_KEEP).run()
+    }
+    return reply({ ok: true })
+  } catch {
+    return reply({ error: 'ranking_unavailable' }, 503)
+  }
 }
 
 async function submit(request, url, db, reply) {

@@ -6,7 +6,7 @@ import {lines,type Network} from './lines.ts'
 export type Submit={line:string;stop:number;dir:1|-1;score:number;error:number}
 export type Placed={name:string;best:number;improved:boolean;rank:number;total:number;avg:number;stops:number}
 type Row={name:string;avg:number;stops:number;best:number;ranked:boolean}
-type Detail={name:string;avg:number;stops:number;min:number;scores:{line:string;stop:number;dir:number;score:number;error:number;at:number}[]}
+type Detail={name:string;avg:number;stops:number;min:number;today:{seconds:number;windows:{from:number;to:number}[]}|null;scores:{line:string;stop:number;dir:number;score:number;error:number;at:number}[]}
 
 const NAME='ts:player',TOKEN='ts:token',SKIP='ts:skip-login'
 const read=(k:string,s:Storage=localStorage)=>{try{return s.getItem(k)}catch{return null}}
@@ -38,7 +38,22 @@ export async function submitScore(entry:Submit):Promise<Placed|null>{
   return res.status===200?res.data:null
 }
 const fetchBoard=(line='')=>call<{players:Row[];min:number}>('/api/scores?limit=100'+(line?'&line='+encodeURIComponent(line):''))
-const fetchPlayer=(name:string)=>call<Detail>('/api/scores?player='+encodeURIComponent(name))
+const midnight=()=>Math.floor(new Date().setHours(0,0,0,0)/1000)
+const fetchPlayer=(name:string)=>call<Detail>('/api/scores?player='+encodeURIComponent(name)+'&since='+midnight())
+
+/** While signed in and actually playing, tell the server every 20 seconds so it can add up today's play time. */
+export function trackPlayTime(playing:()=>boolean){
+  let was=false,last=0
+  setInterval(()=>{
+    const on=signedIn()&&!document.hidden&&playing()
+    const t=Date.now()
+    if(on&&(!was||t-last>=20000)){
+      last=t
+      void fetch('/api/play',{method:'POST',headers:auth(),keepalive:true}).then(r=>{if(r.status===401)forget()},()=>{})
+    }
+    was=on
+  },4000)
+}
 
 type Entered={ok:true;name:string;created:boolean}|{ok:false;error:string;retry?:number;left?:number}
 export async function signIn(name:string,password:string):Promise<Entered>{
@@ -103,6 +118,8 @@ export function loginDialog(done:(name:string|null)=>void=()=>{}){
   $('[data-skip]',form).addEventListener('click',()=>{write(SKIP,'1',sessionStorage);close();done(null)})
 }
 
+const clock=(s:number)=>new Date(s*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false})
+const span=(s:number)=>{const m=Math.round(s/60);return m<1?tr('1分未満','< 1 min'):m<60?tr(m+'分',m+' min'):tr(Math.floor(m/60)+'時間'+(m%60?m%60+'分':''),Math.floor(m/60)+' h'+(m%60?' '+m%60+' min':''))}
 const day=(s:number)=>{const d=new Date(s*1000);return (d.getMonth()+1)+'/'+d.getDate()}
 const points=(n:number)=>`${n}<small>${tr('点','pts')}</small>`
 
@@ -159,6 +176,8 @@ async function playerDialog(net:Network,name:string,line:string){
   box.innerHTML=`<div class="rank-sum"><div><small>${tr('平均点','Average')}</small><strong>${points(d.avg)}</strong></div>
       <div><small>${tr('記録した駅','Stations')}</small><strong>${d.stops}</strong></div>
       <div><small>${tr('最高点','Best')}</small><strong>${points(rows[0]?.score??0)}</strong></div></div>
+    ${d.today?`<div class="rank-today"><div class="head"><small>${tr('今日の遊んだ時間','Played today')}</small><strong>${d.today.seconds>=15?span(d.today.seconds):tr('まだありません','None yet')}</strong></div>
+      ${d.today.windows.length?`<ul>${d.today.windows.map(w=>`<li><time>${clock(w.from)}–${clock(w.to)}</time><span>${span(w.to-w.from)}</span></li>`).join('')}</ul>`:''}</div>`:''}
     ${d.stops<d.min?`<p class="rank-note">${tr(`あと${d.min-d.stops}駅で順位がつきます。`,`${d.min-d.stops} more station(s) to get a rank.`)}</p>`:''}
     <ol class="rank-list rank-detail-list">${rows.map(e=>`<li class="rank-row static">
       <span class="where">${badge(net[e.line])}<em>${escape(stationName(net[e.line].stops[e.stop]))}</em></span>
