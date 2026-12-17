@@ -11,7 +11,7 @@ import {icon,$,all,action,badge,jstatus,prefs,savePrefs,toast,showError,escape,b
 import {displayCode,displayLine,displayText} from './identity.ts'
 import {search,stationDialog,modal,lineList,trainDialog,settings,serviceDialog,directions,help,credits} from './dialogs.ts'
 import {shell,renderChrome} from './shell.ts'
-import {namePrompt,playerName,rankingDialog,submitScore} from './ranking.ts'
+import {loginDialog,signedIn,skippedLogin,rankingDialog,submitScore} from './ranking.ts'
 import {remote,padDialog,resumePad} from './remote.ts'
 import {tr,isEnglish,applyDocumentLanguage,setLanguage,stationName,lineName,operatorName,place,modelName,type Language} from './i18n.ts'
 import type {Mode} from './simulation.ts'
@@ -342,7 +342,7 @@ async function init(){
       case 'sound':sound();break
       case 'full':full();break
       case 'ride':void play(k);break
-      case 'drive':if(playerName()===null)namePrompt(()=>void play(k));else void play(k);break
+      case 'drive':if(!signedIn()&&!skippedLogin())loginDialog(()=>void play(k));else void play(k);break
       case 'ranking':rankingDialog(net);break
       case 'pad':padDialog();break
       case 'cancel-load':back();break
@@ -408,6 +408,7 @@ async function init(){
   setInterval(()=>remote.send({t:'state',...(active?active.padState():{g:'idle' as const})}),200)
   resumePad()
   renderCard();tools();void poll()
+  if(!signedIn()&&!skippedLogin())loginDialog()
 }
 const padPage=location.pathname==='/pad'
 // Offline play: the worker stores the whole game after the first visit.

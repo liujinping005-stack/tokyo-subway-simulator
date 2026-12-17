@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {DatabaseSync} from 'node:sqlite'
-import {handleScores,cleanName} from '../worker/ranking.js'
+import {handleScores,handleAccount,cleanName} from '../worker/ranking.js'
 
 // A small D1 look-alike over node:sqlite so the real SQL runs.
 function fakeD1(){
@@ -16,9 +16,13 @@ function fakeD1(){
   return{prepare:wrap,async batch(list){const out=[];for(const s of list)out.push(await s.run());return out}}
 }
 const reply=(data,status=200)=>Response.json(data,{status})
-const post=(env,body,origin)=>handleScores(new Request('https://game.test/api/scores',{method:'POST',body:JSON.stringify(body),headers:origin?{Origin:origin}:{}}),env,reply)
-const get=(env,query='')=>handleScores(new Request('https://game.test/api/scores'+query),env,reply)
-const good={name:'Taro',line:'G',stop:8,dir:1,score:92,error:.2}
+const origin='https://game.test'
+const account=(env,body,extra={})=>handleAccount(new Request(origin+'/api/account',{method:'POST',body:JSON.stringify(body),headers:extra}),env,reply)
+const post=(env,body,token,extra={})=>handleScores(new Request(origin+'/api/scores',{method:'POST',body:JSON.stringify(body),
+  headers:{...(token?{Authorization:'Bearer '+token}:{}),...extra}}),env,reply)
+const get=(env,query='')=>handleScores(new Request(origin+'/api/scores'+query),env,reply)
+const login=async(env,name,password='19900131')=>(await (await account(env,{name,password})).json())
+const good={line:'G',stop:8,dir:1,score:92,error:.2}
 
 test('names are cleaned to 12 visible characters without markup',()=>{
   assert.equal(cleanName('  <b>Ta  ro</b>  '),'bTa ro/b')
@@ -29,41 +33,111 @@ test('names are cleaned to 12 visible characters without markup',()=>{
 test('503 without a database',async()=>{
   assert.equal((await post({},good)).status,503)
   assert.equal((await get({})).status,503)
+  assert.equal((await account({},{name:'a',password:'19900131'})).status,503)
 })
-test('submit keeps the best score and reports the rank',async()=>{
+test('a new name creates an account and the same birthday signs in again',async()=>{
   const env={DB:fakeD1()}
-  let res=await (await post(env,good)).json()
-  assert.deepEqual(res,{name:'Taro',best:92,improved:true,rank:1,total:1})
-  res=await (await post(env,{...good,name:'Hanako',score:97,error:.05})).json()
+  const first=await login(env,'Taro')
+  assert.equal(first.created,true);assert.equal(first.name,'Taro');assert.match(first.token,/^[0-9a-f]{64}$/)
+  const again=await login(env,'taro')
+  assert.equal(again.created,false);assert.equal(again.name,'Taro');assert.notEqual(again.token,first.token)
+  const wrong=await account(env,{name:'Taro',password:'19900132'})
+  assert.equal(wrong.status,401);assert.equal((await wrong.json()).left,4)
+})
+test('the birthday is stored hashed, never as plain text',async()=>{
+  const db=fakeD1(),env={DB:db}
+  await login(env,'Taro','19850505')
+  const row=await db.prepare('SELECT * FROM players').first()
+  assert.ok(!JSON.stringify(row).includes('19850505'))
+  assert.match(row.hash,/^[0-9a-f]{64}$/)
+  const token=(await login(env,'Taro','19850505')).token
+  const sessions=await db.prepare('SELECT token FROM sessions').all()
+  assert.ok(!sessions.results.some(r=>r.token===token),'tokens are stored as hashes')
+})
+test('input must be a name and exactly eight digits',async()=>{
+  const env={DB:fakeD1()}
+  for(const bad of [{name:'Taro',password:'1990013'},{name:'Taro',password:'199001311'},{name:'Taro',password:'abcdefgh'},{name:'Taro'},{name:'  ',password:'19900131'}])
+    assert.equal((await account(env,bad)).status,400,JSON.stringify(bad))
+  assert.equal((await account(env,{name:'Taro',password:'19900131'},{Origin:'https://evil.example'})).status,403)
+  assert.equal((await handleAccount(new Request(origin+'/api/account',{method:'POST',body:'{'}),env,reply)).status,400)
+})
+test('five wrong tries lock the name for a while, even for the right number',async()=>{
+  const env={DB:fakeD1()}
+  await login(env,'Taro')
+  for(let i=0;i<4;i++)assert.equal((await account(env,{name:'Taro',password:'11111111'})).status,401)
+  const locked=await account(env,{name:'Taro',password:'11111111'})
+  assert.equal(locked.status,429);assert.ok((await locked.json()).retry>800)
+  assert.equal((await account(env,{name:'Taro',password:'19900131'})).status,429)
+  assert.equal((await account(env,{name:'Hanako',password:'19900131'})).status,200,'other names are unaffected')
+})
+test('signing out removes the session',async()=>{
+  const env={DB:fakeD1()}
+  const {token}=await login(env,'Taro')
+  assert.equal((await post(env,good,token)).status,200)
+  await handleAccount(new Request(origin+'/api/account',{method:'DELETE',headers:{Authorization:'Bearer '+token}}),env,reply)
+  assert.equal((await post(env,good,token)).status,401)
+})
+test('scores need a session and are saved under the account name',async()=>{
+  const env={DB:fakeD1()}
+  assert.equal((await post(env,good)).status,401)
+  assert.equal((await post(env,good,'0'.repeat(64))).status,401)
+  const {token}=await login(env,'Taro')
+  const res=await (await post(env,good,token)).json()
+  assert.deepEqual(res,{name:'Taro',best:92,improved:true,rank:1,total:1,avg:92,stops:1})
+})
+test('submit keeps the best score per station and reports the station rank',async()=>{
+  const env={DB:fakeD1()}
+  const taro=(await login(env,'Taro')).token,hana=(await login(env,'Hanako')).token
+  await post(env,good,taro)
+  let res=await (await post(env,{...good,score:97,error:.05},hana)).json()
   assert.equal(res.rank,1);assert.equal(res.total,2)
-  res=await (await post(env,{...good,name:'taro',score:70,error:.8})).json()
-  assert.equal(res.best,92);assert.equal(res.improved,false);assert.equal(res.rank,2);assert.equal(res.total,2)
-  res=await (await post(env,{...good,score:95,error:.1})).json()
-  assert.equal(res.improved,true);assert.equal(res.best,95);assert.equal(res.total,2)
+  res=await (await post(env,{...good,score:70,error:.8},taro)).json()
+  assert.equal(res.best,92);assert.equal(res.improved,false);assert.equal(res.rank,2)
+  res=await (await post(env,{...good,score:95,error:.1},taro)).json()
+  assert.equal(res.improved,true);assert.equal(res.best,95)
 })
-test('board is sorted, filtered by line and limited',async()=>{
+test('the board ranks players by average and needs three stations for a rank',async()=>{
   const env={DB:fakeD1()}
-  await post(env,good)
-  await post(env,{...good,name:'Hanako',score:97,error:.05})
-  await post(env,{...good,name:'Jiro',line:'A',stop:3,score:80,error:.5})
-  const all=(await (await get(env)).json()).scores
-  assert.deepEqual(all.map(r=>[r.name,r.line,r.stop,r.score]),[['Hanako','G',8,97],['Taro','G',8,92],['Jiro','A',3,80]])
-  const onlyA=(await (await get(env,'?line=A')).json()).scores
-  assert.equal(onlyA.length,1)
-  assert.equal((await (await get(env,'?limit=1')).json()).scores.length,1)
+  const a=(await login(env,'Aki')).token,b=(await login(env,'Bun')).token,c=(await login(env,'Chi')).token
+  const stop=(n,score,error=0)=>({line:'G',stop:n,dir:1,score,error})
+  for(const [n,s] of [[1,90],[2,80],[3,100]])await post(env,stop(n,s,(100-s)/35),a)   // avg 90, 3 stops
+  for(const [n,s] of [[1,99],[2,95],[3,96],[4,94]])await post(env,stop(n,s,(100-s)/35),b)  // avg 96, 4 stops
+  await post(env,stop(1,100),c)                                                         // avg 100 but one stop
+  await post(env,{line:'A',stop:3,dir:1,score:60,error:40/35},a)
+  const board=await (await get(env)).json()
+  assert.deepEqual(board.players.map(p=>[p.name,p.avg,p.stops,p.ranked]),[['Bun',96,4,true],['Aki',82.5,4,true],['Chi',100,1,false]])
+  const onlyG=await (await get(env,'?line=G')).json()
+  assert.deepEqual(onlyG.players.map(p=>p.name),['Bun','Aki','Chi'])
+  assert.equal(onlyG.players[1].avg,90)
+  const onlyA=await (await get(env,'?line=A')).json()
+  assert.deepEqual(onlyA.players.map(p=>p.name),['Aki'])
+  assert.equal(onlyA.players[0].ranked,false)
+  assert.equal((await get(env,'?limit=1')).status,200)
+  assert.equal((await (await get(env,'?limit=1')).json()).players.length,1)
   assert.equal((await get(env,'?line=ZZ')).status,400)
+})
+test('a player record lists every station, best first',async()=>{
+  const env={DB:fakeD1()}
+  const a=(await login(env,'Aki')).token
+  await post(env,{line:'G',stop:1,dir:1,score:80,error:20/35},a)
+  await post(env,{line:'A',stop:3,dir:1,score:95,error:5/35},a)
+  const d=await (await get(env,'?player=aki')).json()
+  assert.equal(d.name,'Aki');assert.equal(d.stops,2);assert.equal(d.avg,87.5)
+  assert.deepEqual(d.scores.map(r=>[r.line,r.stop,r.score]),[['A',3,95],['G',1,80]])
+  assert.equal((await get(env,'?player=Nobody')).status,404)
 })
 test('rejects implausible or malformed submissions',async()=>{
   const env={DB:fakeD1()}
+  const {token}=await login(env,'Taro')
   for(const bad of [
-    {...good,name:'   '},{...good,line:'X'},{...good,stop:-1},{...good,stop:1.5},{...good,dir:0},
+    {...good,line:'X'},{...good,stop:-1},{...good,stop:1.5},{...good,dir:0},
     {...good,score:101},{...good,score:0},{...good,score:99,error:1},{...good,error:'0'},{...good,error:5}
-  ])assert.equal((await post(env,bad)).status,400,JSON.stringify(bad))
-  assert.equal((await post(env,good,'https://evil.example')).status,403)
-  assert.equal((await post(env,good,'https://game.test')).status,200)
-  const huge=await handleScores(new Request('https://game.test/api/scores',{method:'POST',body:'x'.repeat(3000)}),env,reply)
+  ])assert.equal((await post(env,bad,token)).status,400,JSON.stringify(bad))
+  assert.equal((await post(env,good,token,{Origin:'https://evil.example'})).status,403)
+  assert.equal((await post(env,good,token,{Origin:origin})).status,200)
+  const huge=await handleScores(new Request(origin+'/api/scores',{method:'POST',body:'x'.repeat(3000)}),env,reply)
   assert.equal(huge.status,413)
-  const junk=await handleScores(new Request('https://game.test/api/scores',{method:'POST',body:'{'}),env,reply)
+  const junk=await handleScores(new Request(origin+'/api/scores',{method:'POST',body:'{',headers:{Authorization:'Bearer '+token}}),env,reply)
   assert.equal(junk.status,400)
 })
 
@@ -76,6 +150,7 @@ test('stops driven by hand in the simulation are accepted by the leaderboard',as
   const read=file=>JSON.parse(readFileSync(new URL('../public/data/'+file+'.json',import.meta.url),'utf8'))
   const net=networkFrom(read('rail')),tracks=read('courses')
   const env={DB:fakeD1()}
+  const {token}=await login(env,'Driver')
   let accepted=0
   for(const code of ['G','M','A']){
     const course=new Course(net[code],1,tracks)
@@ -93,7 +168,7 @@ test('stops driven by hand in the simulation are accepted by the leaderboard',as
     for(const r of sim.results){
       assert.equal(r.automatic,false)
       if(r.corrected||r.score<1)continue
-      const res=await post(env,{name:'Driver',line:code,stop:net[code].stops.findIndex(s=>s.name===r.name),dir:1,score:r.score,error:r.error})
+      const res=await post(env,{line:code,stop:net[code].stops.findIndex(s=>s.name===r.name),dir:1,score:r.score,error:r.error},token)
       assert.equal(res.status,200,code+' '+JSON.stringify(r))
       accepted++
     }

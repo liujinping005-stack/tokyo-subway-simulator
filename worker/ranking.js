@@ -1,16 +1,34 @@
-// Leaderboard API on Cloudflare D1. One row per player and station, keeping the
-// best stop score. Scores come from the browser, so this is a friendly
-// leaderboard and not tamper-proof: values are range-checked and must be
-// consistent with the stopping error, nothing more.
+// Accounts and leaderboard on Cloudflare D1.
+// A player signs in with a name and an 8-digit number (a birthday, YYYYMMDD).
+// A name that does not exist yet is created on the spot. The number is stored
+// only as a salted PBKDF2 hash, five wrong tries lock the name for 15 minutes,
+// and scores are accepted only with a session token. One row per player and
+// station keeps the best stop score; the board ranks players by their average.
+// Scores come from the browser, so this is a friendly leaderboard and not
+// tamper-proof: values are range-checked and must be consistent with the
+// stopping error, nothing more.
 const LINES = new Set(['G', 'M', 'Mb', 'H', 'T', 'C', 'Y', 'Z', 'N', 'F', 'A', 'I', 'S', 'E'])
+const MIN_STOPS = 3          // stops needed before a player gets a rank
+const MAX_TRIES = 5
+const LOCK_SECONDS = 15 * 60
+const SESSION_SECONDS = 90 * 24 * 3600
+const MAX_SESSIONS = 8
+const ITERATIONS = 10000
 const SETUP = [
   `CREATE TABLE IF NOT EXISTS scores(
     name TEXT NOT NULL COLLATE NOCASE, line TEXT NOT NULL, stop INTEGER NOT NULL, dir INTEGER NOT NULL,
     score INTEGER NOT NULL, err REAL NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(name, line, stop))`,
   'CREATE INDEX IF NOT EXISTS scores_top ON scores(score DESC, at ASC)',
-  'CREATE INDEX IF NOT EXISTS scores_station ON scores(line, stop, score DESC, at ASC)'
+  'CREATE INDEX IF NOT EXISTS scores_station ON scores(line, stop, score DESC, at ASC)',
+  `CREATE TABLE IF NOT EXISTS players(
+    name TEXT PRIMARY KEY COLLATE NOCASE, salt TEXT NOT NULL, hash TEXT NOT NULL,
+    fails INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS sessions(
+    token TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE, at INTEGER NOT NULL)`,
+  'CREATE INDEX IF NOT EXISTS sessions_name ON sessions(name, at)'
 ]
 const ready = new WeakMap()
+const encoder = new TextEncoder()
 
 export const cleanName = value =>
   [...String(value ?? '').normalize('NFKC').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim()].slice(0, 12).join('')
@@ -19,8 +37,81 @@ function setup(db) {
   if (!ready.has(db)) ready.set(db, db.batch(SETUP.map(sql => db.prepare(sql))).catch(error => { ready.delete(db); throw error }))
   return ready.get(db)
 }
+const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('')
+const fromHex = text => Uint8Array.from(text.match(/../g) ?? [], h => parseInt(h, 16))
+const same = (a, b) => { let d = a.length ^ b.length; for (let i = 0; i < Math.min(a.length, b.length); i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0 }
+async function derive(password, salt) {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits'])
+  return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: fromHex(salt), iterations: ITERATIONS }, key, 256))
+}
+const digest = async text => hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
+const randomHex = n => hex(crypto.getRandomValues(new Uint8Array(n)))
+const now = () => Math.floor(Date.now() / 1000)
+const sameOrigin = (request, url) => { const o = request.headers.get('Origin'); return !o || o === url.origin }
+const bearer = request => /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1]
+
+async function sessionName(request, db) {
+  const token = bearer(request)
+  if (!token) return null
+  const row = await db.prepare('SELECT name, at FROM sessions WHERE token = ?').bind(await digest(token)).first()
+  return row && row.at > now() - SESSION_SECONDS ? row.name : null
+}
 
 /** `reply(data, status)` builds the Response so the caller controls headers. */
+export async function handleAccount(request, env, reply) {
+  const db = env?.DB
+  if (!db) return reply({ error: 'ranking_unavailable' }, 503)
+  try {
+    await setup(db)
+    const url = new URL(request.url)
+    if (!sameOrigin(request, url)) return reply({ error: 'forbidden' }, 403)
+    if (request.method === 'DELETE') {
+      const token = bearer(request)
+      if (token) await db.prepare('DELETE FROM sessions WHERE token = ?').bind(await digest(token)).run()
+      return reply({ ok: true })
+    }
+    return await enter(request, db, reply)
+  } catch {
+    return reply({ error: 'ranking_unavailable' }, 503)
+  }
+}
+
+async function enter(request, db, reply) {
+  const text = await request.text()
+  if (text.length > 500) return reply({ error: 'too_large' }, 413)
+  let body
+  try { body = JSON.parse(text) } catch { return reply({ error: 'bad_request' }, 400) }
+  const name = cleanName(body?.name)
+  const password = String(body?.password ?? '')
+  if (!name) return reply({ error: 'name' }, 400)
+  if (!/^\d{8}$/.test(password)) return reply({ error: 'password' }, 400)
+  const t = now()
+  let player = await db.prepare('SELECT name, salt, hash, fails, locked FROM players WHERE name = ?').bind(name).first()
+  let created = false
+  if (!player) {
+    const salt = randomHex(16)
+    const inserted = await db.prepare('INSERT OR IGNORE INTO players(name, salt, hash, created) VALUES(?, ?, ?, ?)')
+      .bind(name, salt, await derive(password, salt), t).run()
+    created = inserted.meta.changes > 0
+    player = await db.prepare('SELECT name, salt, hash, fails, locked FROM players WHERE name = ?').bind(name).first()
+  }
+  if (!created) {
+    if (player.locked > t) return reply({ error: 'locked', retry: player.locked - t }, 429)
+    if (!same(await derive(password, player.salt), player.hash)) {
+      const fails = player.locked && player.locked <= t ? 1 : player.fails + 1
+      const lock = fails >= MAX_TRIES
+      await db.prepare('UPDATE players SET fails = ?, locked = ? WHERE name = ?').bind(lock ? 0 : fails, lock ? t + LOCK_SECONDS : 0, player.name).run()
+      return lock ? reply({ error: 'locked', retry: LOCK_SECONDS }, 429) : reply({ error: 'wrong', left: MAX_TRIES - fails }, 401)
+    }
+    if (player.fails || player.locked) await db.prepare('UPDATE players SET fails = 0, locked = 0 WHERE name = ?').bind(player.name).run()
+  }
+  const token = randomHex(32)
+  await db.prepare('INSERT INTO sessions(token, name, at) VALUES(?, ?, ?)').bind(await digest(token), player.name, t).run()
+  await db.prepare(`DELETE FROM sessions WHERE name = ? AND (at < ? OR token NOT IN
+    (SELECT token FROM sessions WHERE name = ? ORDER BY at DESC, rowid DESC LIMIT ?))`).bind(player.name, t - SESSION_SECONDS, player.name, MAX_SESSIONS).run()
+  return reply({ name: player.name, token, created })
+}
+
 export async function handleScores(request, env, reply) {
   const db = env?.DB
   if (!db) return reply({ error: 'ranking_unavailable' }, 503)
@@ -28,43 +119,59 @@ export async function handleScores(request, env, reply) {
     await setup(db)
     const url = new URL(request.url)
     if (request.method === 'POST') return await submit(request, url, db, reply)
-    return await board(url, db, reply)
+    const who = url.searchParams.get('player')
+    return who ? await detail(cleanName(who), db, reply) : await board(url, db, reply)
   } catch {
     return reply({ error: 'ranking_unavailable' }, 503)
   }
 }
 
+/** Players ranked by the average of their best score at each station. */
 async function board(url, db, reply) {
   const line = url.searchParams.get('line') || ''
-  const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 30))
+  const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50))
   if (line && !LINES.has(line)) return reply({ error: 'bad_request' }, 400)
-  const rows = await (line
-    ? db.prepare('SELECT name, line, stop, dir, score, err AS error, at FROM scores WHERE line = ? ORDER BY score DESC, at ASC LIMIT ?').bind(line, limit)
-    : db.prepare('SELECT name, line, stop, dir, score, err AS error, at FROM scores ORDER BY score DESC, at ASC LIMIT ?').bind(limit)
-  ).all()
-  return reply({ scores: rows.results })
+  const rows = await db.prepare(
+    `SELECT p.name AS name, ROUND(AVG(s.score), 1) AS avg, COUNT(*) AS stops, MAX(s.score) AS best, MAX(s.at) AS at
+     FROM scores s JOIN players p ON p.name = s.name ${line ? 'WHERE s.line = ?' : ''}
+     GROUP BY p.name ORDER BY (COUNT(*) >= ${MIN_STOPS}) DESC, AVG(s.score) DESC, COUNT(*) DESC, p.name LIMIT ?`
+  ).bind(...(line ? [line, limit] : [limit])).all()
+  return reply({ min: MIN_STOPS, players: rows.results.map(r => ({ ...r, ranked: r.stops >= MIN_STOPS })) })
+}
+
+/** Everything one player has recorded, best score first. */
+async function detail(name, db, reply) {
+  const player = name && await db.prepare('SELECT name FROM players WHERE name = ?').bind(name).first()
+  if (!player) return reply({ error: 'not_found' }, 404)
+  const rows = await db.prepare(
+    'SELECT line, stop, dir, score, err AS error, at FROM scores WHERE name = ? ORDER BY score DESC, at DESC LIMIT 400').bind(player.name).all()
+  const total = rows.results.reduce((a, r) => a + r.score, 0)
+  return reply({
+    name: player.name, min: MIN_STOPS, stops: rows.results.length,
+    avg: rows.results.length ? Math.round(total / rows.results.length * 10) / 10 : 0, scores: rows.results
+  })
 }
 
 async function submit(request, url, db, reply) {
-  const origin = request.headers.get('Origin')
-  if (origin && origin !== url.origin) return reply({ error: 'forbidden' }, 403)
+  if (!sameOrigin(request, url)) return reply({ error: 'forbidden' }, 403)
   const text = await request.text()
   if (text.length > 2000) return reply({ error: 'too_large' }, 413)
+  const name = await sessionName(request, db)
+  if (!name) return reply({ error: 'login_required' }, 401)
   let body
   try { body = JSON.parse(text) } catch { return reply({ error: 'bad_request' }, 400) }
-  const name = cleanName(body?.name)
   const { line, stop, dir, score, error } = body ?? {}
-  const valid = name && LINES.has(line) && Number.isInteger(stop) && stop >= 0 && stop < 80 && (dir === 1 || dir === -1) &&
+  const valid = LINES.has(line) && Number.isInteger(stop) && stop >= 0 && stop < 80 && (dir === 1 || dir === -1) &&
     Number.isInteger(score) && score >= 1 && score <= 100 && Number.isFinite(error) && Math.abs(error) <= 3 &&
     score <= Math.round(100 - 35 * Math.abs(error))
   if (!valid) return reply({ error: 'bad_request' }, 400)
-  const now = Math.floor(Date.now() / 1000)
   const saved = await db.prepare(
     `INSERT INTO scores(name, line, stop, dir, score, err, at) VALUES(?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(name, line, stop) DO UPDATE SET dir = excluded.dir, score = excluded.score, err = excluded.err, at = excluded.at
-     WHERE excluded.score > scores.score`).bind(name, line, stop, dir, score, error, now).run()
+     WHERE excluded.score > scores.score`).bind(name, line, stop, dir, score, error, now()).run()
   const best = (await db.prepare('SELECT score FROM scores WHERE name = ? AND line = ? AND stop = ?').bind(name, line, stop).first()).score
   const above = await db.prepare('SELECT COUNT(*) AS n FROM scores WHERE line = ? AND stop = ? AND score > ?').bind(line, stop, best).first()
   const total = await db.prepare('SELECT COUNT(*) AS n FROM scores WHERE line = ? AND stop = ?').bind(line, stop).first()
-  return reply({ name, best, improved: saved.meta.changes > 0, rank: above.n + 1, total: total.n })
+  const mine = await db.prepare('SELECT ROUND(AVG(score), 1) AS avg, COUNT(*) AS stops FROM scores WHERE name = ?').bind(name).first()
+  return reply({ name, best, improved: saved.meta.changes > 0, rank: above.n + 1, total: total.n, avg: mine.avg, stops: mine.stops })
 }

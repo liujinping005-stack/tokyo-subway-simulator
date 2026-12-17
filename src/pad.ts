@@ -54,7 +54,7 @@ function run(app:HTMLElement,code:string){
     </section>
     <section class="pad-keys">
       <button id="door" type="button" class="door">${tr('ドア','Door')}</button>
-      <button id="neutral" type="button">N<small>${tr('惰行','Neutral')}</small></button>
+      <button id="neutral" type="button">N<small>${tr('惰行','Coast')}</small></button>
       <button id="eb" type="button" class="eb">${tr('非常','EB')}<small>${tr('ブレーキ','Brake')}</small></button>
     </section>
     <div class="pad-note" id="note"></div>

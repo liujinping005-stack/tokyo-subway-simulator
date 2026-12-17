@@ -1,7 +1,7 @@
 import {getLive} from '../server/live.mjs'
 import shell from 'virtual:game-index'
 import {pageMeta} from '../src/page-meta.ts'
-import {handleScores} from './ranking.js'
+import {handleScores,handleAccount} from './ranking.js'
 export {PadRoom} from './pad-room.js'
 
 // Link previews cannot depend on JavaScript, cookies or the player's preferences.
@@ -23,6 +23,10 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{...headers,'Ca
 export default {
   async fetch(request,env){
     const {pathname,searchParams}=new URL(request.url)
+    if(pathname==='/api/account'){
+      if(!['POST','DELETE'].includes(request.method))return new Response(null,{status:405,headers:{...headers,Allow:'POST, DELETE'}})
+      return handleAccount(request,env,json)
+    }
     if(pathname==='/api/scores'){
       if(!['GET','POST'].includes(request.method))return new Response(null,{status:405,headers:{...headers,Allow:'GET, POST'}})
       return handleScores(request,env,json)

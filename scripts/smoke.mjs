@@ -5,6 +5,7 @@ const base='http://127.0.0.1:' + Number(process.env.PORT||5287)
 const browser=await chromium.launch({executablePath:process.env.CHROME||undefined})
 try {
   const page=await browser.newPage({viewport:{width:1366,height:812},locale:'ja-JP',timezoneId:'Asia/Tokyo'})
+  await page.addInitScript(()=>sessionStorage.setItem('ts:skip-login','1'))
   const errors=[]
   page.on('pageerror',err=>errors.push(err.message))
   page.on('response',r=>{if(r.status()>=400)errors.push([r.status(),new URL(r.url()).pathname])})

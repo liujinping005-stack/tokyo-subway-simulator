@@ -205,6 +205,7 @@ export class Hud {
     line.textContent=p.improved
       ?tr('この駅 '+p.rank+'位 / '+p.total+'人'+(p.total>1?'':'（自己ベスト）'),'#'+p.rank+' of '+p.total+' here'+(p.rank===1?' · Best!':''))
       :tr('この駅の自己ベスト '+p.best+'点（'+p.rank+'位）','Your best here: '+p.best+' (#'+p.rank+')')
+    line.textContent+=tr('　平均 '+p.avg+'点（'+p.stops+'駅）',' · Avg '+p.avg+' ('+p.stops+')')
     box.append(line)
     this.stamp=this.sim.elapsed
   }
