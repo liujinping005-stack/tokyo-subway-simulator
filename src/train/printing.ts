@@ -103,7 +103,6 @@ export function preloadTrainAds():Promise<void>{
     const art=new Image()
     art.src=adsPath
     adsReady=art.decode().then(()=>{
-      if(art.naturalWidth!==2048||art.naturalHeight!==2048) throw Error('Expected a 2 × 4 train advertising sheet')
       ads=art
     }).catch(error=>{adsReady=undefined;throw error})
   }
