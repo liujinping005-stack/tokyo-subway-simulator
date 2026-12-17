@@ -85,9 +85,8 @@ export class Cues{
     this.preload(sim)
     const buffer=this.recordings.get(sim.current.stop.code+'-'+((sim.course?.dir??1)<0?1:2))
     if(buffer){
-      const src=ctx.createBufferSource(),g=ctx.createGain();src.buffer=buffer;g.gain.value=this.level()
-      src.connect(g).connect(ctx.destination);src.start()
-      this.playing=src
+      this.melody=buffer
+      this.play(0)
       return buffer.duration
     }
     // No recording for this station (or not loaded yet): the synthesized chime.
@@ -108,6 +107,29 @@ export class Cues{
   }
   private recordings=new Map<string,AudioBuffer|null>()
   private playing?:AudioBufferSourceNode
+  private melody?:AudioBuffer
+  private left=0                 // seconds of departure melody still to play
+  private afterMelody?:()=>void
+
+  /** True until the departure melody has finished. The doors wait for this. */
+  get busy(){return this.left>0}
+
+  /** Count down in real time, so a faster simulation speed does not cut the melody short. */
+  tick(dt:number){
+    if(!this.busy)return
+    this.left-=dt
+    if(this.busy)return
+    const next=this.afterMelody
+    this.afterMelody=this.melody=this.playing=undefined
+    next?.()
+  }
+
+  private play(from:number){
+    const ctx=this.ctx!,src=ctx.createBufferSource(),g=ctx.createGain()
+    src.buffer=this.melody!;g.gain.value=this.level()
+    src.connect(g).connect(ctx.destination);src.start(0,from)
+    this.playing=src
+  }
 
   speak(text:string,delay=0){
     const synth=window.speechSynthesis
@@ -137,16 +159,27 @@ export class Cues{
       this.speak(isEnglish()?(last?`${n}. This train terminates here. Thank you for riding.`:`This is ${n}.`)
         :last?`${n}、終点です。ご乗車ありがとうございました。`:`${n}、${n}です。`)
     }else if(name==='close'){
-      const wait=this.chime(sim)
-      this.speak(tr('ドアが閉まります。ご注意ください。','The doors are closing. Please stand clear of the doors.'),wait?wait+.15:0)
+      const announce=()=>this.speak(tr('ドアが閉まります。ご注意ください。','The doors are closing. Please stand clear of the doors.'))
+      this.left=this.chime(sim)
+      if(this.busy)this.afterMelody=announce;else announce()
     }
   }
 
-  /** Silence everything: pause, leaving the ride, or a lost controller. */
-  stop(){
+  /** Go quiet but remember where the melody was, for resume(). */
+  pause(){
     this.horn(false)
     this.playing?.stop();this.playing=undefined
     window.clearTimeout(this.timer)
     try{window.speechSynthesis?.cancel()}catch{}
+  }
+
+  resume(){
+    if(this.busy&&this.melody&&!this.playing)this.play(Math.max(0,this.melody.duration-this.left))
+  }
+
+  /** Silence everything for good: leaving the ride. */
+  stop(){
+    this.pause()
+    this.left=0;this.afterMelody=this.melody=undefined
   }
 }

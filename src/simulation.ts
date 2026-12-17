@@ -29,6 +29,8 @@ export class Simulation {
   final:Platform
   results:Result[]=[]
   events:(name:EventName)=>void=()=>{}
+  /** Return true to keep the doors open after the close button, e.g. during the departure melody. */
+  doorsHeld:()=>boolean=()=>false
   driverAssist=false
   autoBraking=false
   overLimit=false
@@ -163,6 +165,7 @@ export class Simulation {
         if(auto&&(this.dwell-=dt)<=0&&(!this.referenceHold||this.stage>=41))this.useDoor()
         return
       case 'closing':
+        if(this.doorsHeld()){this.stage=0;return}
         this.doors=1-smooth((t-1.48)/1.9)
         if(t>=3.6){this.setStage('closed');this.events('lock')}
         return
