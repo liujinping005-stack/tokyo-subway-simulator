@@ -74,9 +74,16 @@ export class Cues{
    * direction (melody-C09-fwd.mp3 for trains toward the end of the line, -back for the other way),
    * else one for the station (melody-C09.mp3), else one for the whole line (melody-C.mp3).
    */
-  private pick(stationCode:string,dir:number){
+  private async pick(stationCode:string,dir:number){
     const side=dir>0?'fwd':'back'
-    return this.load(stationCode+'-'+side).then(own=>own??this.load(stationCode)).then(own=>own??this.load(this.code))
+    const set=await this.files()
+    // Files named by platform number (melody-C09-1.mp3, -2, ...): odd platforms for trains going
+    // back toward the start of the line, even ones toward the end. The lowest number wins.
+    const nums=[...set].flatMap(n=>n.startsWith(stationCode+'-')&&/^\d{1,2}$/.test(n.slice(stationCode.length+1))?[Number(n.slice(stationCode.length+1))]:[]).sort((a,b)=>a-b)
+    const mine=nums.filter(n=>(n%2===0)===(dir>0)),other=nums.filter(n=>(n%2===0)!==(dir>0))
+    const order=[stationCode+'-'+side,...mine.map(n=>stationCode+'-'+n),stationCode,...other.map(n=>stationCode+'-'+n),this.code]
+    for(const name of order){const hit=await this.load(name);if(hit)return hit}
+    return null
   }
   /** Start fetching the recording while the train is still standing at the platform. */
   prepare(stationCode:string,dir:number){void this.pick(stationCode,dir)}

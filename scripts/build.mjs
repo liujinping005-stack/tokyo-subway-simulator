@@ -8,7 +8,7 @@ await build({...common,build:{outDir:'dist/client',emptyOutDir:true,chunkSizeWar
 await copyFile('LICENSE','dist/client/licenses/MIT.txt')
 await copyFile('ASSETS.md','dist/client/licenses/ASSETS.md')
 // Departure melodies the owner dropped into public/audio as melody-<station or line code>.mp3.
-const melodies=(await readdir('dist/client/audio')).flatMap(f=>/^melody-([A-Za-z0-9]+(?:-(?:fwd|back))?)\.mp3$/.exec(f)?.[1]??[]).sort()
+const melodies=(await readdir('dist/client/audio')).flatMap(f=>/^melody-([A-Za-z0-9]+(?:-(?:fwd|back|\d{1,2}))?)\.mp3$/.exec(f)?.[1]??[]).sort()
 await writeFile('dist/client/audio/melodies.json',JSON.stringify(melodies))
 const shell=await readFile('dist/client/index.html','utf8')
 // Offline play: list every client file with a content hash, then stamp the
