@@ -7,6 +7,9 @@ const common={configFile:false,logLevel:'warn'}
 await build({...common,build:{outDir:'dist/client',emptyOutDir:true,chunkSizeWarningLimit:950,target:'es2022'}})
 await copyFile('LICENSE','dist/client/licenses/MIT.txt')
 await copyFile('ASSETS.md','dist/client/licenses/ASSETS.md')
+// Departure melodies the owner dropped into public/audio as melody-<station or line code>.mp3.
+const melodies=(await readdir('dist/client/audio')).flatMap(f=>/^melody-([A-Za-z0-9]+(?:-(?:fwd|back))?)\.mp3$/.exec(f)?.[1]??[]).sort()
+await writeFile('dist/client/audio/melodies.json',JSON.stringify(melodies))
 const shell=await readFile('dist/client/index.html','utf8')
 // Offline play: list every client file with a content hash, then stamp the
 // service worker so a new build is picked up and only changed files re-download.
@@ -41,7 +44,7 @@ if(code.includes('node:fs')||code.includes('node:zlib')||code.includes('process.
 if(!/export\s*\{[^}]*\bPadRoom\b/.test(code)&&!/export\s+class\s+PadRoom/.test(code))
   throw Error('Server build does not export the PadRoom Durable Object')
 await writeFile('dist/server/wrangler.json',JSON.stringify({name:'tokyo-railways',main:'index.js',
- compatibility_date:'2026-05-01',assets:{directory:'../client',binding:'ASSETS',run_worker_first:['/','/index.html','/pad']},
+ compatibility_date:'2026-05-01',assets:{directory:'../client',binding:'ASSETS',run_worker_first:['/','/index.html','/pad','/admin']},
  d1_databases:[{binding:'DB',database_name:'tokyo-subway-ranking'}],
  durable_objects:{bindings:[{name:'PAD',class_name:'PadRoom'}]},
  migrations:[{tag:'v1',new_sqlite_classes:['PadRoom']}]}))

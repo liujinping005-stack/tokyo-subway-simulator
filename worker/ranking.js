@@ -28,7 +28,10 @@ const SETUP = [
   'CREATE INDEX IF NOT EXISTS sessions_name ON sessions(name, at)',
   `CREATE TABLE IF NOT EXISTS plays(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE, start INTEGER NOT NULL, end INTEGER NOT NULL)`,
-  'CREATE INDEX IF NOT EXISTS plays_name ON plays(name, end)'
+  'CREATE INDEX IF NOT EXISTS plays_name ON plays(name, end)',
+  'CREATE TABLE IF NOT EXISTS ads(slot INTEGER PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS admin_sessions(token TEXT PRIMARY KEY, at INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS admin_lock(id INTEGER PRIMARY KEY, fails INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0)'
 ]
 const PLAY_GAP = 75          // beats this close together belong to the same stretch of play
 const PLAY_KEEP = 35 * 24 * 3600
@@ -38,22 +41,22 @@ const encoder = new TextEncoder()
 export const cleanName = value =>
   [...String(value ?? '').normalize('NFKC').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim()].slice(0, 12).join('')
 
-function setup(db) {
+export function setup(db) {
   if (!ready.has(db)) ready.set(db, db.batch(SETUP.map(sql => db.prepare(sql))).catch(error => { ready.delete(db); throw error }))
   return ready.get(db)
 }
-const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('')
+export const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('')
 const fromHex = text => Uint8Array.from(text.match(/../g) ?? [], h => parseInt(h, 16))
-const same = (a, b) => { let d = a.length ^ b.length; for (let i = 0; i < Math.min(a.length, b.length); i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0 }
+export const same = (a, b) => { let d = a.length ^ b.length; for (let i = 0; i < Math.min(a.length, b.length); i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0 }
 async function derive(password, salt) {
   const key = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveBits'])
   return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: fromHex(salt), iterations: ITERATIONS }, key, 256))
 }
-const digest = async text => hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
-const randomHex = n => hex(crypto.getRandomValues(new Uint8Array(n)))
-const now = () => Math.floor(Date.now() / 1000)
-const sameOrigin = (request, url) => { const o = request.headers.get('Origin'); return !o || o === url.origin }
-const bearer = request => /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1]
+export const digest = async text => hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)))
+export const randomHex = n => hex(crypto.getRandomValues(new Uint8Array(n)))
+export const now = () => Math.floor(Date.now() / 1000)
+export const sameOrigin = (request, url) => { const o = request.headers.get('Origin'); return !o || o === url.origin }
+export const bearer = request => /^Bearer ([0-9a-f]{64})$/.exec(request.headers.get('Authorization') ?? '')?.[1]
 
 async function sessionName(request, db) {
   const token = bearer(request)
@@ -89,6 +92,7 @@ async function enter(request, db, reply) {
   const name = cleanName(body?.name)
   const password = String(body?.password ?? '')
   if (!name) return reply({ error: 'name' }, 400)
+  if (name.toLowerCase().startsWith('administrato')) return reply({ error: 'reserved' }, 403)   // the owner signs in at /admin
   if (!/^\d{8}$/.test(password)) return reply({ error: 'password' }, 400)
   const t = now()
   let player = await db.prepare('SELECT name, salt, hash, fails, locked FROM players WHERE name = ?').bind(name).first()

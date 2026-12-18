@@ -1,14 +1,13 @@
 import {prefs} from './ui.ts'
 import {isEnglish,stationName,tr} from './i18n.ts'
+import {displayCode} from './identity.ts'
 import type {Simulation,EventName} from './simulation.ts'
 
 // Sounds that are not part of the recorded train mix: the horn, a short departure
 // chime for the Chiyoda and Hibiya lines, and spoken station announcements.
 // The chimes are original jingles written for this game. To use your own audio
-// instead, put files in public/audio. The first one that exists is used:
-//   melody-C04-1.mp3  station C04, towards the lower station numbers
-//   melody-C04-2.mp3  station C04, towards the higher station numbers
-//   melody-C.mp3      every station on the line (same for H)
+// instead, put melody-<station>-fwd.mp3 / -back.mp3 (one per direction), melody-<station>.mp3
+// or melody-<line>.mp3 in public/audio. The most specific file wins, then the jingle.
 
 const note=(midi:number)=>440*2**((midi-69)/12)
 // [midi note, length in eighth notes]. 0 is a rest.
@@ -17,7 +16,6 @@ const jingles:Record<string,[number,number][]>={
   H:[[74,1],[81,1],[83,1],[86,2],[83,1],[81,1],[78,2],[81,1],[74,3]]
 }
 const eighth=.27
-const fileFor=new Map<string,Promise<AudioBuffer|null>>()
 
 export class Cues{
   private horning?:{stop:()=>void}
@@ -28,30 +26,6 @@ export class Cues{
   constructor(ctx:AudioContext|undefined,code:string){this.ctx=ctx;this.code=code}
 
   private level(){return prefs.muted?0:prefs.volume}
-
-  private load(url:string){
-    const ctx=this.ctx!,key=url+ctx.sampleRate
-    let file=fileFor.get(key)
-    if(!file){
-      file=fetch(url).then(async r=>{
-        if(!r.ok||!/audio|mpeg|octet/i.test(r.headers.get('content-type')??''))return null
-        return await ctx.decodeAudioData(await r.arrayBuffer())
-      }).catch(()=>null)
-      fileFor.set(key,file)
-    }
-    return file
-  }
-
-  /** Fetch the recording for a station ahead of time, so it is ready when the doors close. */
-  preload(sim:Simulation,at=sim.current){
-    if(!this.ctx||!jingles[this.code])return
-    const id=at.stop.code+'-'+((sim.course?.dir??1)<0?1:2)
-    if(this.recordings.has(id))return
-    this.recordings.set(id,null)
-    void this.load('/audio/melody-'+id+'.mp3')
-      .then(own=>own??this.load('/audio/melody-'+this.code+'.mp3'))
-      .then(buffer=>{this.recordings.set(id,buffer)})
-  }
 
   horn(on:boolean){
     const ctx=this.ctx
@@ -77,19 +51,46 @@ export class Cues{
     this.hornLimit=window.setTimeout(()=>this.horn(false),9000)   // a stuck key or finger should not hold it forever
   }
 
+  /** Which departure melodies exist: public/audio/melodies.json is written by the build. */
+  private static names?:Promise<Set<string>>
+  private static buffers=new Map<string,Promise<AudioBuffer|null>>()
+  private files(){
+    return Cues.names??=fetch('/audio/melodies.json').then(r=>r.ok?r.json():[])
+      .then((list:unknown)=>new Set<string>(Array.isArray(list)?list.filter((x):x is string=>typeof x==='string'):[]))
+      .catch(()=>new Set<string>())
+  }
+  private load(name:string){
+    const ctx=this.ctx
+    let hit=Cues.buffers.get(name)
+    if(!hit&&ctx)Cues.buffers.set(name,hit=this.files().then(async set=>{
+      if(!set.has(name))return null
+      const r=await fetch('/audio/melody-'+name+'.mp3')
+      return r.ok?await ctx.decodeAudioData(await r.arrayBuffer()):null
+    }).catch(()=>null))
+    return hit??Promise.resolve(null)
+  }
+  /**
+   * A recording for the platform the train leaves from, which in this game means the station and
+   * direction (melody-C09-fwd.mp3 for trains toward the end of the line, -back for the other way),
+   * else one for the station (melody-C09.mp3), else one for the whole line (melody-C.mp3).
+   */
+  private pick(stationCode:string,dir:number){
+    const side=dir>0?'fwd':'back'
+    return this.load(stationCode+'-'+side).then(own=>own??this.load(stationCode)).then(own=>own??this.load(this.code))
+  }
+  /** Start fetching the recording while the train is still standing at the platform. */
+  prepare(stationCode:string,dir:number){void this.pick(stationCode,dir)}
+
   /** The departure chime, as the doors start to close. Returns its length in seconds. */
-  private chime(sim:Simulation):number{
+  private async chime(stationCode:string,dir:number):Promise<number>{
     const ctx=this.ctx,tune=jingles[this.code]
-    if(!ctx||!tune||ctx.state==='closed'||!this.level())return 0
-    const length=tune.reduce((a,[,n])=>a+n,0)*eighth
-    this.preload(sim)
-    const buffer=this.recordings.get(sim.current.stop.code+'-'+((sim.course?.dir??1)<0?1:2))
+    if(!ctx||ctx.state==='closed'||!this.level())return 0
+    const buffer=await this.pick(stationCode,dir)
     if(buffer){
-      this.melody=buffer
-      this.play(0)
-      return buffer.duration
+      const src=ctx.createBufferSource(),g=ctx.createGain();src.buffer=buffer;g.gain.value=this.level()
+      src.connect(g).connect(ctx.destination);src.start();return buffer.duration
     }
-    // No recording for this station (or not loaded yet): the synthesized chime.
+    if(!tune)return 0
     let at=ctx.currentTime+.05
     for(const [m,n] of tune){
       if(m){
@@ -103,32 +104,7 @@ export class Cues{
       }
       at+=n*eighth
     }
-    return length
-  }
-  private recordings=new Map<string,AudioBuffer|null>()
-  private playing?:AudioBufferSourceNode
-  private melody?:AudioBuffer
-  private left=0                 // seconds of departure melody still to play
-  private afterMelody?:()=>void
-
-  /** True until the departure melody has finished. The doors wait for this. */
-  get busy(){return this.left>0}
-
-  /** Count down in real time, so a faster simulation speed does not cut the melody short. */
-  tick(dt:number){
-    if(!this.busy)return
-    this.left-=dt
-    if(this.busy)return
-    const next=this.afterMelody
-    this.afterMelody=this.melody=this.playing=undefined
-    next?.()
-  }
-
-  private play(from:number){
-    const ctx=this.ctx!,src=ctx.createBufferSource(),g=ctx.createGain()
-    src.buffer=this.melody!;g.gain.value=this.level()
-    src.connect(g).connect(ctx.destination);src.start(0,from)
-    this.playing=src
+    return tune.reduce((a,[,n])=>a+n,0)*eighth
   }
 
   speak(text:string,delay=0){
@@ -148,38 +124,26 @@ export class Cues{
   }
 
   event(name:EventName,sim:Simulation){
-    if(name==='depart')this.preload(sim,sim.target)
     if(name==='approach'){
       const stop=sim.target.stop,last=sim.target.index===sim.final.index
       const n=stationName(stop)
       this.speak(isEnglish()?(last?`We will soon arrive at ${n}, the last stop.`:`The next station is ${n}.`)
         :last?`まもなく終点、${n}、${n}です。`:`まもなく、${n}、${n}です。`)
     }else if(name==='arrival'){
+      this.prepare(displayCode(sim.current.stop.code),sim.course.dir)
       const n=stationName(sim.current.stop),last=sim.current.index===sim.final.index
       this.speak(isEnglish()?(last?`${n}. This train terminates here. Thank you for riding.`:`This is ${n}.`)
         :last?`${n}、終点です。ご乗車ありがとうございました。`:`${n}、${n}です。`)
     }else if(name==='close'){
-      const announce=()=>this.speak(tr('ドアが閉まります。ご注意ください。','The doors are closing. Please stand clear of the doors.'))
-      this.left=this.chime(sim)
-      if(this.busy)this.afterMelody=announce;else announce()
+      void this.chime(displayCode(sim.current.stop.code),sim.course.dir).then(wait=>
+        this.speak(tr('ドアが閉まります。ご注意ください。','The doors are closing. Please stand clear of the doors.'),wait?wait+.15:0))
     }
   }
 
-  /** Go quiet but remember where the melody was, for resume(). */
-  pause(){
+  /** Silence everything: pause, leaving the ride, or a lost controller. */
+  stop(){
     this.horn(false)
-    this.playing?.stop();this.playing=undefined
     window.clearTimeout(this.timer)
     try{window.speechSynthesis?.cancel()}catch{}
-  }
-
-  resume(){
-    if(this.busy&&this.melody&&!this.playing)this.play(Math.max(0,this.melody.duration-this.left))
-  }
-
-  /** Silence everything for good: leaving the ride. */
-  stop(){
-    this.pause()
-    this.left=0;this.afterMelody=this.melody=undefined
   }
 }

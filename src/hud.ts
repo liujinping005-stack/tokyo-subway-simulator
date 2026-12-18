@@ -256,14 +256,13 @@ export class Hud {
     const label=sim.phase==='driving'?
       (sim.autoBraking?tr('自動制動','Auto braking'):auto?tr('自動運転','Automatic'):tr('手動運転','Manual')):tr(...labels[sim.phase])
     const side=sim.phase==='open'||sim.phase==='opening'?(sim.current.side>0?tr('右側 ',' · right'):tr('左側 ',' · left')):''
-    const melody=sim.phase==='closing'&&sim.doorsHeld()
-    $('span',state).textContent=melody?tr('発車メロディー','Departure melody'):isEnglish()?label+side:side+label
+    $('span',state).textContent=isEnglish()?label+side:side+label
     state.classList.toggle('alarm',sim.phase==='missed'||sim.overLimit&&sim.phase==='driving')
     const ideal=Math.round(sim.reference)
     const brake=sim.phase==='driving'&&v>ideal+2&&!sim.driverAssist
     const cue=sim.phase==='missed'?tr('停止位置を修正してください','Adjust your stopping position'):
       auto?'':sim.phase==='open'?tr('ドアを閉めて発車準備','Close the doors to depart'):
-      sim.phase==='closing'?(melody?tr('発車メロディーが終わるとドアが閉まります','Doors close after the melody'):tr('ドアが閉まります','Doors closing')):sim.phase==='closed'?tr('力行で発車','Apply power to depart'):
+      sim.phase==='closing'?tr('ドアが閉まります','Doors closing'):sim.phase==='closed'?tr('力行で発車','Apply power to depart'):
       sim.phase==='stopped'?tr('ドアを開けましょう','Open the doors'):
       sim.phase==='driving'&&sim.speed<.035&&d<20?tr('停止位置まで '+d.toFixed(1)+' m',Math.abs(d).toFixed(1)+(d<0?' m past the stop marker':' m to the stop marker')):
       brake?tr('ブレーキ　目安 '+ideal+' km/h','Brake to '+ideal+' km/h'):''
@@ -292,13 +291,13 @@ export class Hud {
     }else{
       const correction=sim.phase==='missed'||(sim.phase==='driving'&&sim.speed<.025&&Math.abs(d)<20)
       const available=sim.phase==='closed'||sim.phase==='driving'
-      const key=sim.phase+melody+correction+sim.driverAssist+available
+      const key=sim.phase+correction+sim.driverAssist+available
       if(key!==this.prev){
         this.prev=key
         const button=$<HTMLButtonElement>('#door')
         button.disabled=!correction&&!['open','closed','stopped'].includes(sim.phase)
         const label=correction?tr('停止位置を修正','Adjust stop'):sim.phase==='open'?tr('ドアを閉める','Close doors'):sim.phase==='driving'?tr('ドア閉鎖中','Doors locked'):
-          sim.phase==='closing'?(melody?tr('メロディー再生中','Melody playing'):tr('閉扉中','Closing doors')):sim.phase==='opening'?tr('開扉中','Opening doors'):tr('ドアを開ける','Open doors')
+          sim.phase==='closing'?tr('閉扉中','Closing doors'):sim.phase==='opening'?tr('開扉中','Opening doors'):tr('ドアを開ける','Open doors')
         button.title=button.disabled?label:label+tr('（Space）',' (Space)')
         button.innerHTML=icon(correction?'RotateCcw':sim.phase==='open'?'DoorClosed':'DoorOpen',16)+label
         all<HTMLButtonElement>('.keys-drive button,[data-act=emergency]').forEach(b=>b.disabled=!available)

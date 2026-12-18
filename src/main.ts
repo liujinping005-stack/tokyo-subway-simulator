@@ -412,12 +412,14 @@ async function init(){
   if(!signedIn()&&!skippedLogin())loginDialog()
 }
 const padPage=location.pathname==='/pad'
+const adminPage=location.pathname==='/admin'
 // Offline play: the worker stores the whole game after the first visit.
-if(!padPage&&'serviceWorker' in navigator&&import.meta.env.PROD){
+if(!padPage&&!adminPage&&'serviceWorker' in navigator&&import.meta.env.PROD){
   navigator.serviceWorker.addEventListener('message',e=>{
     if(e.data?.type==='offline-ready')toast(tr('オフライン用に保存しました。次回から通信なしでも遊べます。','Saved for offline play. Next time it works without a connection.'),5000)
   })
   addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})})
 }
-if(padPage)void import('./pad.ts').then(m=>m.start()).catch(e=>{console.error(e);app.textContent='Unable to start the controller. Reload the page.'})
+if(adminPage)void import('./admin.ts').then(m=>m.start()).catch(e=>{console.error(e);app.textContent='Unable to start the dashboard. Reload the page.'})
+else if(padPage)void import('./pad.ts').then(m=>m.start()).catch(e=>{console.error(e);app.textContent='Unable to start the controller. Reload the page.'})
 else init().catch(e=>{console.error(e);app.textContent=tr('起動できませんでした。サーバーの接続と地図ファイルを確認してください。','Unable to load the map. Check your connection and reload the page.')})

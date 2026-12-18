@@ -1,0 +1,22 @@
+html.admin-page,html.admin-page body{background:#0f1319;color:#e9eef5;overflow:auto;height:auto}
+.admin-page #app{position:static;height:auto}
+.adm{max-width:980px;margin:0 auto;padding:28px 18px 70px;font:15px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans","PingFang SC",sans-serif}
+.adm h1{margin:0;font-size:24px}.adm h2{margin:28px 0 6px;font-size:19px}
+.adm header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.adm .hint{color:#9fb0c3;margin:4px 0 16px}
+.adm button,.adm .btn{display:inline-flex;align-items:center;justify-content:center;padding:9px 16px;border:0;border-radius:10px;background:#ffae2d;color:#1a1204;font:700 14px inherit;cursor:pointer}
+.adm .ghost{background:#242f3d;color:#e9eef5}.adm button:disabled{opacity:.5}
+.login{max-width:360px;margin:12vh auto 0;display:grid;gap:14px}.login p{margin:0;color:#9fb0c3}
+.login label{display:grid;gap:6px;color:#cfd8e3;font-size:13px}
+.login input{height:46px;padding:0 12px;border-radius:10px;border:1px solid #3a4658;background:#0b0f14;color:#fff;font:16px inherit}
+.login button{height:48px;font-size:16px}
+.err,.bad{color:#ff9a8f}.ok{color:#7fe0a6}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:18px}
+.stats div{padding:14px 16px;border-radius:14px;background:#171d26;display:grid;gap:2px}.stats small{color:#9fb0c3;font-size:12.5px}.stats b{font-size:24px}
+.ads{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.card{background:#171d26;border-radius:14px;padding:10px;display:grid;gap:8px}
+.card canvas{width:100%;aspect-ratio:2/1;border-radius:8px;background:#0b0f14;display:block}
+.card .row{display:flex;justify-content:space-between;align-items:center}
+.tag{font-size:12px;padding:2px 9px;border-radius:999px;background:#242f3d;color:#9fb0c3}.tag.on{background:#16361f;color:#7fe0a6}.tag.preview{background:#40310f;color:#ffcf6e}
+.buttons,.confirm{display:flex;gap:8px;flex-wrap:wrap}
+.msg{position:sticky;bottom:14px;margin:18px 0 0;padding:10px 14px;border-radius:10px;background:#171d26;min-height:0}.msg:empty{display:none}

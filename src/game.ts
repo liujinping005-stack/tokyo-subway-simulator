@@ -68,13 +68,11 @@ export class Game {
     if(this.abort.signal.aborted)return
     this.sim=new Simulation(new Course(this.plan.line,this.plan.dir,tracks),this.plan,this.mode)
     this.sim.driverAssist=prefs.assist
-    this.cues.preload(this.sim)
     this.sim.events=name=>{
       this.audio.event(name,this.sim)
       this.cues.event(name,this.sim)
       if(name==='arrival'){this.hud.arrival();this.report()}
     }
-    this.sim.doorsHeld=()=>this.cues.busy
     this.hud=new Hud(this.game,this.sim,Date.now())
     this.world=new RailWorld($<HTMLCanvasElement>('#view'),this.sim,this.net,this.mode==='ride'?'passenger':'cab',this.host.vehicles())
     this.hud.view(this.world.mode)
@@ -116,7 +114,6 @@ export class Game {
       const n=(k:string)=>Number(this.keys.has(k))
       this.world.walk((n('KeyS')-n('KeyW'))*dt*1.57,(n('KeyD')-n('KeyA'))*dt)
     }
-    this.cues.tick(dt)
     s.step(dt*this.rate)
     this.world.render(t)
     if(t-this.lastUiTime>40||dt===0){
@@ -184,7 +181,7 @@ export class Game {
       case 'exit':this.host.back();return
       case 'chart':
         if(this.stage==='on'){
-          this.stage='chart';this.keys.clear();this.clearRepeat();this.cues.pause();this.playAudio()
+          this.stage='chart';this.keys.clear();this.clearRepeat();this.playAudio()
           this.host.chart(s.course.line,s.course.chainage(s.position),s.course.dir)
         }
         return
@@ -274,7 +271,7 @@ export class Game {
   private pause(end=false){
     if(this.hud.hidden)this.hud.toggle()
     this.stage=end?'finish':'pause'
-    this.keys.clear();this.clearRepeat();this.cues.pause();this.playAudio()
+    this.keys.clear();this.clearRepeat();this.cues.stop();this.playAudio()
     this.hud.pause(end)
   }
   autoPause(){
@@ -300,13 +297,12 @@ export class Game {
     else if(this.stage==='pause'||this.stage==='route')this.resume()
   }
   private route(){
-    this.stage='route';this.keys.clear();this.clearRepeat();this.cues.pause();this.hud.route();this.playAudio()
+    this.stage='route';this.keys.clear();this.clearRepeat();this.hud.route();this.playAudio()
   }
   private resume(){
     $('#route-layer').hidden=true;$('#pause-layer').hidden=true
     this.stage='on';this.last=performance.now()
     if(this.audioContext?.state==='suspended')void this.audioContext.resume().catch(()=>{})
-    this.cues.resume()
     this.playAudio()
   }
   applySettings(){

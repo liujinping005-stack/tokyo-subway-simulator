@@ -15,7 +15,8 @@ function fakeEnvironment(){
     createBufferSource:make,decodeAudioData:async()=>null}
   return{ctx,spoken,oscillators}
 }
-const sim=(over={})=>({target:{index:3,stop:{name:'Kyobashi'}},final:{index:10},current:{index:2,stop:{name:'Ginza'}},...over})
+const tick=()=>new Promise(r=>setTimeout(r,20))
+const sim=(over={})=>({target:{index:3,stop:{name:'Kyobashi'}},final:{index:10},course:{dir:1},current:{index:2,stop:{name:'Ginza',code:'G09'}},...over})
 
 test('the horn only sounds while held and stops when released',async()=>{
   const {ctx,oscillators}=fakeEnvironment()
@@ -29,7 +30,7 @@ test('the horn only sounds while held and stops when released',async()=>{
 test('only the Chiyoda and Hibiya lines play a departure chime when the doors close',async()=>{
   for(const [code,expected] of [['C',true],['H',true],['G',false],['M',false]]){
     const {ctx,oscillators}=fakeEnvironment()
-    new Cues(ctx,code).event('close',sim())
+    new Cues(ctx,code).event('close',sim());await tick()
     assert.equal(oscillators.length>0,expected,code)
   }
 })
@@ -37,7 +38,7 @@ test('the chime tunes are different for the two lines and fit in about three sec
   const heard={}
   for(const code of ['C','H']){
     const {ctx,oscillators}=fakeEnvironment()
-    new Cues(ctx,code).event('close',sim())
+    new Cues(ctx,code).event('close',sim());await tick()
     heard[code]=oscillators.join(',')
   }
   assert.notEqual(heard.C,heard.H)
@@ -55,4 +56,44 @@ test('approach, arrival and door announcements are spoken',async()=>{
   prefs.announce=false
   cues.event('approach',sim())
   assert.equal(spoken.length,3,'announcements can be turned off')
+})
+
+test('a recording named after the station wins over the line file and the jingle',async()=>{
+  Cues.names=undefined;Cues.buffers.clear()
+  const {ctx,oscillators}=fakeEnvironment()
+  const played=[],fetched=[]
+  ctx.createBufferSource=()=>({buffer:null,connect(x){return x},start(){played.push(this.buffer.tag)}})
+  ctx.decodeAudioData=async bytes=>({tag:new TextDecoder().decode(bytes),duration:2})
+  globalThis.fetch=async url=>{
+    fetched.push(url)
+    if(url==='/audio/melodies.json')return Response.json(['C09','C'])
+    return new Response(new TextEncoder().encode(url.includes('C09')?'station':'line'))
+  }
+  const stop=code=>sim({course:{dir:1},current:{index:2,stop:{name:'x',code}}})
+  const cues=new Cues(ctx,'C')
+  cues.event('close',stop('C09'));await tick()
+  cues.event('close',stop('C10'));await tick()
+  assert.deepEqual(played,['station','line'])
+  assert.equal(oscillators.length,0,'recordings replace the jingle')
+  assert.equal(fetched.filter(u=>u==='/audio/melodies.json').length,1,'the list is read once')
+  const quiet=fakeEnvironment()
+  new Cues(quiet.ctx,'G').event('close',stop('G09'));await tick()
+  assert.equal(quiet.oscillators.length,0)
+})
+
+test('the recording depends on the direction the train leaves in',async()=>{
+  Cues.names=undefined;Cues.buffers.clear()
+  const {ctx}=fakeEnvironment()
+  const played=[]
+  ctx.createBufferSource=()=>({buffer:null,connect(x){return x},start(){played.push(this.buffer.tag)}})
+  ctx.decodeAudioData=async bytes=>({tag:new TextDecoder().decode(bytes),duration:2})
+  globalThis.fetch=async url=>url==='/audio/melodies.json'?Response.json(['C07-fwd','C07-back','C08','C'])
+    :new Response(new TextEncoder().encode(url.replace('/audio/melody-','').replace('.mp3','')))
+  const at=(code,dir)=>sim({course:{dir},current:{index:2,stop:{name:'x',code}}})
+  const cues=new Cues(ctx,'C')
+  cues.event('close',at('C07',1));await tick()
+  cues.event('close',at('C07',-1));await tick()
+  cues.event('close',at('C08',-1));await tick()
+  cues.event('close',at('C09',1));await tick()
+  assert.deepEqual(played,['C07-fwd','C07-back','C08','C'])
 })

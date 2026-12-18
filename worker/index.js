@@ -2,6 +2,7 @@ import {getLive} from '../server/live.mjs'
 import shell from 'virtual:game-index'
 import {pageMeta} from '../src/page-meta.ts'
 import {handleScores,handleAccount,handlePlay} from './ranking.js'
+import {handleAdmin,handleAds} from './admin.js'
 export {PadRoom} from './pad-room.js'
 
 // Link previews cannot depend on JavaScript, cookies or the player's preferences.
@@ -23,6 +24,9 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{...headers,'Ca
 export default {
   async fetch(request,env){
     const {pathname,searchParams}=new URL(request.url)
+    if(pathname.startsWith('/api/admin/'))return handleAdmin(request,env,json)
+    if(pathname==='/api/ads'||pathname.startsWith('/api/ads/'))
+      return handleAds(request,env,json,(status,body=null,extra={})=>new Response(request.method==='HEAD'?null:body,{status,headers:{...headers,...extra}}))
     if(pathname==='/api/play'){
       if(request.method!=='POST')return new Response(null,{status:405,headers:{...headers,Allow:'POST'}})
       return handlePlay(request,env,json)
@@ -52,7 +56,7 @@ export default {
       if(!env?.PAD)return new Response('Unavailable',{status:503,headers})
       return env.PAD.get(env.PAD.idFromName(code)).fetch(request)
     }
-    if(pathname==='/'||pathname==='/index.html'||pathname==='/pad'){
+    if(pathname==='/'||pathname==='/index.html'||pathname==='/pad'||pathname==='/admin'){
       const html=searchParams.get('lang')?.toLowerCase()==='en'?englishShell:shell
       return new Response(request.method==='HEAD'?null:html,{headers:{...headers,
         'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'}})
