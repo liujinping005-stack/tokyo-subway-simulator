@@ -43,19 +43,20 @@ test('the chime tunes are different for the two lines and fit in about three sec
   }
   assert.notEqual(heard.C,heard.H)
 })
-test('approach, arrival and door announcements are spoken',async()=>{
+test('only the door warning is spoken; approach and arrival have no synthesized voice',async()=>{
+  Cues.names=undefined;Cues.buffers.clear()
   const {ctx,spoken}=fakeEnvironment()
   const {prefs}=await import('../src/ui.ts')
   prefs.muted=false;prefs.volume=.7;prefs.announce=true
+  globalThis.fetch=async url=>url==='/audio/melodies.json'?Response.json([]):new Response('',{status:404})
   const cues=new Cues(ctx,'G')
   cues.event('approach',sim());cues.event('arrival',sim());await tick()
-  assert.equal(spoken.length,2)
-  assert.match(spoken[0],/Kyobashi/);assert.match(spoken[1],/Ginza/)
-  cues.event('approach',sim({target:{index:10,stop:{name:'Shibuya'}}}));await tick()
-  assert.match(spoken[2],/Shibuya/)
+  assert.equal(spoken.length,0)
+  cues.event('close',sim());await tick();await tick()
+  assert.equal(spoken.length,1);assert.match(spoken[0],/ドア|doors/i)
   prefs.announce=false
-  cues.event('approach',sim());await tick()
-  assert.equal(spoken.length,3,'announcements can be turned off')
+  cues.event('close',sim());await tick();await tick()
+  assert.equal(spoken.length,1,'announcements can be turned off')
 })
 
 test('a recording named after the station wins over the line file and the jingle',async()=>{
