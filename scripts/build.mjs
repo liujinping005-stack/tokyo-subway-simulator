@@ -1,5 +1,5 @@
 import {build} from 'vite'
-import {readFile,writeFile,copyFile,readdir} from 'node:fs/promises'
+import {readFile,writeFile,copyFile,readdir,unlink} from 'node:fs/promises'
 import {resolve,join,relative,sep} from 'node:path'
 import {createHash} from 'node:crypto'
 
@@ -8,8 +8,33 @@ await build({...common,build:{outDir:'dist/client',emptyOutDir:true,chunkSizeWar
 await copyFile('LICENSE','dist/client/licenses/MIT.txt')
 await copyFile('ASSETS.md','dist/client/licenses/ASSETS.md')
 // Departure melodies the owner dropped into public/audio as melody-<station or line code>.mp3.
-const melodies=(await readdir('dist/client/audio')).flatMap(f=>/^melody-([A-Za-z0-9]+(?:-(?:fwd|back|\d{1,2}))?)\.mp3$/.exec(f)?.[1]??[]).sort()
-await writeFile('dist/client/audio/melodies.json',JSON.stringify(melodies))
+const audioFiles=await readdir('dist/client/audio')
+const melodies=audioFiles.flatMap(f=>/^melody-([A-Za-z0-9]+(?:-(?:fwd|back|\d{1,2}))?)\.mp3$/.exec(f)?.[1]??[]).sort()
+// Recorded Chiyoda announcements keep the names of the source site (e19a.mp3, w02c_k.mp3 ...):
+// e = toward Ayase (the line's last stop), w = toward Yoyogi-Uehara; the number counts from that
+// direction's start, so e01 = C01 and w01 = C20. a = arrival, c = departure, w10a_1 = approach.
+// They are renamed inside dist (never in the repo) to ann-<station>-<fwd|back>-<a|c|p>.mp3.
+const announcements=new Map(),sources=[]
+for(const f of audioFiles){
+  const m=/^([ew])(\d{2})([abc])(?:_(\d?[bk]|\d))?\.mp3$/.exec(f)
+  if(!m)continue
+  sources.push(f)
+  const [,way,num,kind,tag='']=m,n=Number(num)
+  if(n<1||n>20)continue
+  let slot,rank
+  if(kind==='a'){slot=tag===''||tag==='2'?'a':tag==='1'?'p':'';rank=0}
+  else if(kind==='c'){slot=tag===''||/b$/.test(tag)||/k$/.test(tag)?'c':'';rank=tag===''?0:/b$/.test(tag)?1:2}
+  if(!slot)continue
+  const stem=`ann-C${String(way==='e'?n:21-n).padStart(2,'0')}-${way==='e'?'fwd':'back'}-${slot}`
+  const old=announcements.get(stem)
+  if(!old||rank<old.rank)announcements.set(stem,{file:f,rank})
+}
+for(const [stem,{file}] of announcements){
+  await copyFile(`dist/client/audio/${file}`,`dist/client/audio/${stem}.mp3`)
+  melodies.push(stem)
+}
+for(const file of sources)await unlink(`dist/client/audio/${file}`).catch(()=>{})
+await writeFile('dist/client/audio/melodies.json',JSON.stringify(melodies.sort()))
 const shell=await readFile('dist/client/index.html','utf8')
 // Offline play: list every client file with a content hash, then stamp the
 // service worker so a new build is picked up and only changed files re-download.
