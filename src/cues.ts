@@ -1,5 +1,5 @@
 import {prefs} from './ui.ts'
-import {isEnglish,stationName,tr} from './i18n.ts'
+import {isEnglish,tr} from './i18n.ts'
 import {displayCode} from './identity.ts'
 import type {Simulation,EventName} from './simulation.ts'
 
@@ -151,19 +151,14 @@ export class Cues{
   }
 
   event(name:EventName,sim:Simulation){
+    // Arrival and approach announcements are only ever real recordings; there is no synthesized voice.
     if(name==='approach'){
-      const stop=sim.target.stop,last=sim.target.index===sim.final.index
-      const n=stationName(stop)
-      const say=()=>this.speak(isEnglish()?(last?`We will soon arrive at ${n}, the last stop.`:`The next station is ${n}.`)
-        :last?`まもなく終点、${n}、${n}です。`:`まもなく、${n}、${n}です。`)
-      void this.clip(stop.code?displayCode(stop.code):'',sim.course.dir,'p').then(len=>{if(!len)say()})
+      const stop=sim.target.stop
+      void this.clip(stop.code?displayCode(stop.code):'',sim.course.dir,'p')
     }else if(name==='arrival'){
       const code=sim.current.stop.code?displayCode(sim.current.stop.code):'',dir=sim.course.dir
       this.prepare(code,dir)
-      const n=stationName(sim.current.stop),last=sim.current.index===sim.final.index
-      const say=()=>this.speak(isEnglish()?(last?`${n}. This train terminates here. Thank you for riding.`:`This is ${n}.`)
-        :last?`${n}、終点です。ご乗車ありがとうございました。`:`${n}、${n}です。`)
-      void this.clip(code,dir,'a').then(len=>{if(!len)say()})
+      void this.clip(code,dir,'a')
     }else if(name==='close'){
       const code=sim.current.stop.code?displayCode(sim.current.stop.code):'',dir=sim.course.dir
       void this.chime(code,dir).then(async wait=>{
