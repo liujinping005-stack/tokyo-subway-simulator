@@ -8,6 +8,7 @@ import type {Simulation,EventName} from './simulation.ts'
 // The chimes are original jingles written for this game. To use your own audio
 // instead, put melody-<station>-fwd.mp3 / -back.mp3 (one per direction), melody-<station>.mp3
 // or melody-<line>.mp3 in public/audio. The most specific file wins, then the jingle.
+// Recorded announcements: drop the Chiyoda files (e19a.mp3, w02c.mp3 ...) into public/audio; the build renames them.
 
 const note=(midi:number)=>440*2**((midi-69)/12)
 // [midi note, length in eighth notes]. 0 is a rest.
@@ -64,7 +65,7 @@ export class Cues{
     let hit=Cues.buffers.get(name)
     if(!hit&&ctx)Cues.buffers.set(name,hit=this.files().then(async set=>{
       if(!set.has(name))return null
-      const r=await fetch('/audio/melody-'+name+'.mp3')
+      const r=await fetch(name.startsWith('ann-')?'/audio/'+name+'.mp3':'/audio/melody-'+name+'.mp3')
       return r.ok?await ctx.decodeAudioData(await r.arrayBuffer()):null
     }).catch(()=>null))
     return hit??Promise.resolve(null)
@@ -86,7 +87,26 @@ export class Cues{
     return null
   }
   /** Start fetching the recording while the train is still standing at the platform. */
-  prepare(stationCode:string,dir:number){void this.pick(stationCode,dir)}
+  prepare(stationCode:string,dir:number){
+    void this.pick(stationCode,dir)
+    for(const kind of 'ac')void this.load(this.annName(stationCode,dir,kind))
+  }
+  /** Recorded announcements (public/audio, built into ann-<station>-<fwd|back>-<a|c|p>.mp3). */
+  private annName(stationCode:string,dir:number,kind:string){return `ann-${stationCode}-${dir>0?'fwd':'back'}-${kind}`}
+  private playing?:AudioBufferSourceNode
+  /** Play a recorded announcement if there is one. Resolves to its length in seconds, 0 when there is none. */
+  private async clip(stationCode:string,dir:number,kind:string,delay=0):Promise<number>{
+    const ctx=this.ctx
+    if(!ctx||ctx.state==='closed'||!prefs.announce||!this.level())return 0
+    const buffer=await this.load(this.annName(stationCode,dir,kind))
+    if(!buffer)return 0
+    const src=ctx.createBufferSource(),g=ctx.createGain();src.buffer=buffer;g.gain.value=this.level()
+    src.connect(g).connect(ctx.destination)
+    try{this.playing?.stop()}catch{}
+    this.playing=src
+    src.start(ctx.currentTime+Math.max(0,delay))
+    return buffer.duration
+  }
 
   /** The departure chime, as the doors start to close. Returns its length in seconds. */
   private async chime(stationCode:string,dir:number):Promise<number>{
@@ -134,16 +154,23 @@ export class Cues{
     if(name==='approach'){
       const stop=sim.target.stop,last=sim.target.index===sim.final.index
       const n=stationName(stop)
-      this.speak(isEnglish()?(last?`We will soon arrive at ${n}, the last stop.`:`The next station is ${n}.`)
+      const say=()=>this.speak(isEnglish()?(last?`We will soon arrive at ${n}, the last stop.`:`The next station is ${n}.`)
         :last?`まもなく終点、${n}、${n}です。`:`まもなく、${n}、${n}です。`)
+      void this.clip(stop.code?displayCode(stop.code):'',sim.course.dir,'p').then(len=>{if(!len)say()})
     }else if(name==='arrival'){
-      this.prepare(displayCode(sim.current.stop.code),sim.course.dir)
+      const code=sim.current.stop.code?displayCode(sim.current.stop.code):'',dir=sim.course.dir
+      this.prepare(code,dir)
       const n=stationName(sim.current.stop),last=sim.current.index===sim.final.index
-      this.speak(isEnglish()?(last?`${n}. This train terminates here. Thank you for riding.`:`This is ${n}.`)
+      const say=()=>this.speak(isEnglish()?(last?`${n}. This train terminates here. Thank you for riding.`:`This is ${n}.`)
         :last?`${n}、終点です。ご乗車ありがとうございました。`:`${n}、${n}です。`)
+      void this.clip(code,dir,'a').then(len=>{if(!len)say()})
     }else if(name==='close'){
-      void this.chime(displayCode(sim.current.stop.code),sim.course.dir).then(wait=>
-        this.speak(tr('ドアが閉まります。ご注意ください。','The doors are closing. Please stand clear of the doors.'),wait?wait+.15:0))
+      const code=sim.current.stop.code?displayCode(sim.current.stop.code):'',dir=sim.course.dir
+      void this.chime(code,dir).then(async wait=>{
+        // A recorded departure announcement replaces the spoken door warning.
+        const len=await this.clip(code,dir,'c',wait?wait+.15:0)
+        if(!len)this.speak(tr('ドアが閉まります。ご注意ください。','The doors are closing. Please stand clear of the doors.'),wait?wait+.15:0)
+      })
     }
   }
 
@@ -151,6 +178,7 @@ export class Cues{
   stop(){
     this.horn(false)
     window.clearTimeout(this.timer)
+    try{this.playing?.stop()}catch{}
     try{window.speechSynthesis?.cancel()}catch{}
   }
 }
