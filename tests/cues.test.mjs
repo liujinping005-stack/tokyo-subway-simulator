@@ -48,13 +48,13 @@ test('approach, arrival and door announcements are spoken',async()=>{
   const {prefs}=await import('../src/ui.ts')
   prefs.muted=false;prefs.volume=.7;prefs.announce=true
   const cues=new Cues(ctx,'G')
-  cues.event('approach',sim());cues.event('arrival',sim())
+  cues.event('approach',sim());cues.event('arrival',sim());await tick()
   assert.equal(spoken.length,2)
   assert.match(spoken[0],/Kyobashi/);assert.match(spoken[1],/Ginza/)
-  cues.event('approach',sim({target:{index:10,stop:{name:'Shibuya'}}}))
+  cues.event('approach',sim({target:{index:10,stop:{name:'Shibuya'}}}));await tick()
   assert.match(spoken[2],/Shibuya/)
   prefs.announce=false
-  cues.event('approach',sim())
+  cues.event('approach',sim());await tick()
   assert.equal(spoken.length,3,'announcements can be turned off')
 })
 
@@ -96,4 +96,39 @@ test('the recording depends on the direction the train leaves in',async()=>{
   cues.event('close',at('C08',-1));await tick()
   cues.event('close',at('C09',1));await tick()
   assert.deepEqual(played,['C07-fwd','C07-back','C08','C'])
+})
+
+test('departure melodies named by platform number follow the direction',async()=>{
+  Cues.names=undefined;Cues.buffers.clear()
+  const {ctx}=fakeEnvironment()
+  const played=[]
+  ctx.createBufferSource=()=>({buffer:null,connect(x){return x},start(){played.push(this.buffer.tag)}})
+  ctx.decodeAudioData=async bytes=>({tag:new TextDecoder().decode(bytes),duration:2})
+  globalThis.fetch=async url=>url==='/audio/melodies.json'?Response.json(['C02-1','C02-2','C03-2','C'])
+    :new Response(new TextEncoder().encode(url.replace('/audio/melody-','').replace('.mp3','')))
+  const at=(code,dir)=>sim({course:{dir},current:{index:2,stop:{name:'x',code}}})
+  const cues=new Cues(ctx,'C')
+  cues.event('close',at('C02',1));await tick()
+  cues.event('close',at('C02',-1));await tick()
+  cues.event('close',at('C03',-1));await tick()
+  assert.deepEqual(played,['C02-2','C02-1','C03-2'])
+})
+
+test('recorded announcements replace the spoken ones, and fall back to speech',async()=>{
+  const {prefs}=await import('../src/ui.ts')
+  prefs.muted=false;prefs.volume=.7;prefs.announce=true
+  Cues.names=undefined;Cues.buffers.clear()
+  const {ctx}=fakeEnvironment()
+  const played=[]
+  ctx.createBufferSource=()=>({buffer:null,connect(x){return x},start(){played.push(this.buffer.tag)},stop(){}})
+  ctx.decodeAudioData=async bytes=>({tag:new TextDecoder().decode(bytes),duration:2})
+  globalThis.fetch=async url=>url==='/audio/melodies.json'?Response.json(['ann-C11-back-a','ann-C11-back-c','ann-C11-back-p'])
+    :new Response(new TextEncoder().encode(url.replace('/audio/','').replace('.mp3','')))
+  const sim2=(code,dir,ev)=>sim({course:{dir},current:{index:2,stop:{name:'x',code}},target:{index:3,stop:{name:'x',code}},final:{index:9}})
+  const cues=new Cues(ctx,'C')
+  cues.event('approach',sim2('C11',-1));await tick()
+  cues.event('arrival',sim2('C11',-1));await tick()
+  cues.event('close',sim2('C11',-1));await tick();await tick()
+  cues.event('arrival',sim2('C11',1));await tick()
+  assert.deepEqual(played,['ann-C11-back-p','ann-C11-back-a','ann-C11-back-c'])
 })
