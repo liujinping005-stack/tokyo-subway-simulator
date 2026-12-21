@@ -4,9 +4,10 @@ import {tr,stationName,lineName} from './i18n.ts'
 import {lines,type Network} from './lines.ts'
 
 export type Submit={line:string;stop:number;dir:1|-1;score:number;error:number}
-export type Placed={name:string;best:number;improved:boolean;rank:number;total:number;avg:number;stops:number}
-type Row={name:string;avg:number;stops:number;best:number;ranked:boolean}
-type Detail={name:string;avg:number;stops:number;min:number;today:{seconds:number;windows:{from:number;to:number}[]}|null;scores:{line:string;stop:number;dir:number;score:number;error:number;at:number}[]}
+export type Placed={name:string;best:number;improved:boolean;rank:number;total:number;avg:number;stops:number;assignment?:{done:number;total:number;complete:boolean;leg:number|null;pass:number}}
+export type Assignment={day:string;pass:number;legs:{from:number;to:number;dir:1|-1}[];done:number[];complete:boolean}
+type Row={name:string;avg:number;stops:number;best:number;ranked:boolean;assignment:boolean}
+type Detail={name:string;avg:number;stops:number;min:number;assignment?:Assignment;today:{seconds:number;windows:{from:number;to:number}[]}|null;scores:{line:string;stop:number;dir:number;score:number;error:number;at:number}[]}
 
 const NAME='ts:player',TOKEN='ts:token',SKIP='ts:skip-login'
 const read=(k:string,s:Storage=localStorage)=>{try{return s.getItem(k)}catch{return null}}
@@ -37,6 +38,7 @@ export async function submitScore(entry:Submit):Promise<Placed|null>{
   if(res.status===401)forget()
   return res.status===200?res.data:null
 }
+const fetchDaily=(name:string|null)=>call<Assignment>('/api/daily'+(name?'?player='+encodeURIComponent(name):''))
 const fetchBoard=(line='')=>call<{players:Row[];min:number}>('/api/scores?limit=100'+(line?'&line='+encodeURIComponent(line):''))
 const midnight=()=>Math.floor(new Date().setHours(0,0,0,0)/1000)
 const fetchPlayer=(name:string)=>call<Detail>('/api/scores?player='+encodeURIComponent(name)+'&since='+midnight())
@@ -67,6 +69,49 @@ export async function signOut(){
   const headers=auth()
   forget()
   await call('/api/account',{method:'DELETE',headers})
+}
+
+/** Rename the signed-in account. Scores, play time and the assignment move with it. */
+export async function renameAccount(name:string):Promise<{ok:true;name:string}|{ok:false;error:string}>{
+  const res=await call<{name?:string;error?:string}>('/api/account',{method:'PATCH',headers:{'Content-Type':'application/json',...auth()},body:JSON.stringify({name})})
+  if(res.status===200&&res.data?.name){write(NAME,res.data.name);return {ok:true,name:res.data.name}}
+  if(res.status===401)forget()
+  return {ok:false,error:res.status===0?'offline':res.data?.error??'unavailable'}
+}
+const renameError=(e:string)=>
+  e==='taken'?tr('その名前はすでに使われています','That name is already taken')
+  :e==='reserved'?tr('その名前は使えません','That name can’t be used')
+  :e==='name'?tr('名前を入力してください','Enter a name')
+  :e==='login_required'?tr('ログインし直してください','Please sign in again')
+  :e==='offline'?tr('通信できません。ネットワークを確認してください','No connection. Check your network')
+  :tr('ランキングサーバーに接続できません','The leaderboard server is not available')
+
+export function renameDialog(done:()=>void=()=>{}){
+  modal(tr('名前を変更','Change your name'),`<form class="rank-form" id="rename-form">
+    <p>${tr('好きな名前に変えられます。これまでの成績・遊んだ時間・今日の課題もそのまま引き継がれます。パスワード（生年月日）は変わりません。','Pick any name you like. Your scores, play time and today’s assignment come with you. Your password stays the same.')}</p>
+    <label>${tr('新しい名前（12文字まで）','New name (up to 12 characters)')}
+      <input id="rename-name" maxlength="24" spellcheck="false" autocomplete="off"></label>
+    <p class="rank-error" id="rename-error" role="alert" hidden></p>
+    <button class="btn amber" type="submit">${icon('Gauge',18,2.1)}${tr('変更する','Change name')}</button>
+  </form>`,'',false)
+  const form=$<HTMLFormElement>('#rename-form'),input=$<HTMLInputElement>('#rename-name'),error=$('#rename-error')
+  input.value=playerName()??''
+  input.focus({preventScroll:true});input.select()
+  let busy=false
+  form.addEventListener('submit',async e=>{
+    e.preventDefault()
+    if(busy)return
+    const n=cleanName(input.value)
+    if(!n){input.focus();return}
+    busy=true;$('button[type=submit]',form).setAttribute('disabled','')
+    const r=await renameAccount(n)
+    busy=false;$('button[type=submit]',form)?.removeAttribute('disabled')
+    if(!$('#rename-error'))return
+    if(!r.ok){error.textContent=renameError(r.error);error.hidden=false;return}
+    $<HTMLDialogElement>('#modal').close()
+    toast(tr(`名前を「${r.name}」に変えました`,`Your name is now “${r.name}”`),2600)
+    done()
+  })
 }
 
 const minutes=(s:number)=>Math.max(1,Math.ceil(s/60))
@@ -123,25 +168,54 @@ const span=(s:number)=>{const m=Math.round(s/60);return m<1?tr('1分未満','< 1
 const day=(s:number)=>{const d=new Date(s*1000);return (d.getMonth()+1)+'/'+d.getDate()}
 const points=(n:number)=>`${n}<small>${tr('点','pts')}</small>`
 
+const legText=(net:Network,l:{from:number;to:number;dir:1|-1})=>{
+  const stops=net.C?.stops
+  if(!stops?.[l.from]||!stops[l.to])return ''
+  const toward=stops[l.dir===1?stops.length-1:0]
+  return {from:stationName(stops[l.from]),to:stationName(stops[l.to]),toward:stationName(toward)}
+}
+/** Today's assignment: a few Chiyoda Line legs, ticked off as the signed-in player drives them. */
+async function dailyBlock(net:Network,box:HTMLElement){
+  const res=await fetchDaily(playerName())
+  const a=res.data
+  if(!box.isConnected)return
+  if(!a||!a.legs?.length||!net.C){box.hidden=true;return}
+  const mine=playerName()!==null,done=new Set(a.done)
+  box.hidden=false
+  box.classList.toggle('complete',a.complete)
+  box.innerHTML=`<div class="head"><h3>${icon('Trophy',16)}${tr('今日の課題','Today’s assignment')}</h3>
+      <b class="state">${a.complete?tr('完了！','Complete!'):mine?`${a.done.length} / ${a.legs.length}`:tr(a.legs.length+'区間',a.legs.length+' legs')}</b></div>
+    <ol>${a.legs.map((l,i)=>{
+      const t=legText(net,l)
+      if(!t)return ''
+      return `<li class="${done.has(i)?'done':''}"><i>${done.has(i)?icon('CircleCheck',14,2.6):''}</i>
+        <span>${escape(t.from)} → ${escape(t.to)}</span><small>${escape(tr(t.toward+'方面',t.toward+'-bound'))}</small></li>`
+    }).join('')}</ol>
+    <small>${tr(`千代田線を運転して、各区間の次の駅に${a.pass}点以上で停車すると達成。毎日0時（日本時間）に新しい課題になります。全員同じ課題です。`,`Drive the Chiyoda Line and stop at the end of each leg with ${a.pass} points or more. A new assignment appears every day at 0:00 (Japan time), the same for everyone.`)}${mine?'':tr('　ログインすると記録されます。','  Sign in to track it.')}</small>`
+}
+
 function accountBar(rerender:()=>void){
   const me=playerName()
   $('#rank-account').innerHTML=me
-    ?`<span>${tr('ログイン中：','Signed in: ')}<b>${escape(me)}</b></span><button class="btn light" type="button" data-out>${tr('ログアウト','Sign out')}</button>`
+    ?`<span>${tr('ログイン中：','Signed in: ')}<b>${escape(me)}</b></span><button class="btn light" type="button" data-rename>${tr('名前を変更','Rename')}</button><button class="btn light" type="button" data-out>${tr('ログアウト','Sign out')}</button>`
     :`<span>${tr('ログインすると、運転の成績が記録されます。','Sign in to record your driving scores.')}</span><button class="btn amber" type="button" data-in>${tr('ログイン','Sign in')}</button>`
   $('[data-out]')?.addEventListener('click',async()=>{await signOut();rerender()})
   $('[data-in]')?.addEventListener('click',()=>loginDialog(()=>rerender()))
+  $('[data-rename]')?.addEventListener('click',()=>renameDialog(rerender))
 }
 
 export function rankingDialog(net:Network,line=''){
   const options=lines.map(k=>`<option value="${k}" ${k===line?'selected':''}>${escape(lineName(k))}</option>`).join('')
   modal(tr('ランキング','Leaderboard'),`<div class="rank">
     <div class="rank-me" id="rank-account"></div>
+    <section class="daily" id="rank-daily"></section>
     <label class="rank-filter">${tr('路線','Line')}<select id="rank-line"><option value="">${tr('すべての路線','All lines')}</option>${options}</select></label>
     <ol class="rank-list" id="rank-list"><li class="rank-empty">${tr('読み込み中…','Loading…')}</li></ol>
     <small>${tr('各駅の自己ベストの平均点で順位が決まります。3駅以上で順位がつきます。名前を押すと駅ごとの成績が見られます。運転モードで自分で止めた停車だけが対象です。','Ranked by the average of each player’s best score per station, from 3 stations up. Tap a name for the station-by-station record. Only stops you drive yourself count.')}</small>
   </div>`,'',false)
   const again=()=>rankingDialog(net,$<HTMLSelectElement>('#rank-line')?.value??line)
   accountBar(again)
+  void dailyBlock(net,$('#rank-daily'))
   const render=async()=>{
     const list=$('#rank-list')
     const code=$<HTMLSelectElement>('#rank-line').value
@@ -154,7 +228,7 @@ export function rankingDialog(net:Network,line=''){
     const mine=playerName()?.toLowerCase()
     let place=0
     list.innerHTML=rows.map(p=>`<li><button type="button" class="rank-row ${p.name.toLowerCase()===mine?'me':''} ${p.ranked?'':'tentative'}" data-player="${escape(p.name)}">
-      <b class="pos">${p.ranked?++place:'–'}</b><span class="who">${escape(p.name)}</span>
+      <b class="pos">${p.ranked?++place:'–'}</b><span class="who">${escape(p.name)}${p.assignment?`<em class="chip" title="${tr('今日の課題 完了','Today’s assignment complete')}">${icon('CircleCheck',12,3)}${tr('今日の課題 完了','Assignment done')}</em>`:''}</span>
       <span class="count">${tr(p.stops+'駅',p.stops+(p.stops===1?' stop':' stops'))}${p.ranked?'':tr('（暫定）',' · unranked')}</span>
       <strong>${points(p.avg)}</strong><i class="go">${icon('ChevronRight',16)}</i></button></li>`).join('')
     all('[data-player]',list).forEach(b=>b.addEventListener('click',()=>void playerDialog(net,b.dataset.player!,$<HTMLSelectElement>('#rank-line').value)))
@@ -178,6 +252,7 @@ async function playerDialog(net:Network,name:string,line:string){
       <div><small>${tr('最高点','Best')}</small><strong>${points(rows[0]?.score??0)}</strong></div></div>
     ${d.today?`<div class="rank-today"><div class="head"><small>${tr('今日の遊んだ時間','Played today')}</small><strong>${d.today.seconds>=15?span(d.today.seconds):tr('まだありません','None yet')}</strong></div>
       ${d.today.windows.length?`<ul>${d.today.windows.map(w=>`<li><time>${clock(w.from)}–${clock(w.to)}</time><span>${span(w.to-w.from)}</span></li>`).join('')}</ul>`:''}</div>`:''}
+    ${d.assignment?`<p class="rank-note ${d.assignment.complete?'ok':''}">${d.assignment.complete?tr('今日の課題 完了','Today’s assignment complete'):tr(`今日の課題 ${d.assignment.done.length} / ${d.assignment.legs.length}`,`Today’s assignment ${d.assignment.done.length} / ${d.assignment.legs.length}`)}</p>`:''}
     ${d.stops<d.min?`<p class="rank-note">${tr(`あと${d.min-d.stops}駅で順位がつきます。`,`${d.min-d.stops} more station(s) to get a rank.`)}</p>`:''}
     <ol class="rank-list rank-detail-list">${rows.map(e=>`<li class="rank-row static">
       <span class="where">${badge(net[e.line])}<em>${escape(stationName(net[e.line].stops[e.stop]))}</em></span>

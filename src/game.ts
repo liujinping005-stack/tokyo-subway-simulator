@@ -71,6 +71,7 @@ export class Game {
     this.sim.events=name=>{
       this.audio.event(name,this.sim)
       this.cues.event(name,this.sim)
+      this.world?.people?.event(name)
       if(name==='arrival'){this.hud.arrival();this.report()}
     }
     this.hud=new Hud(this.game,this.sim,Date.now())

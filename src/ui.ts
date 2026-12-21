@@ -38,8 +38,8 @@ export const rowText=(t:Vehicle,line:Line)=>stationName(line.stops[t.from])+(t.t
 export const dataBadge=(t:Vehicle)=>`<em class="src ${t.basis}">${basis(t)}</em>`
 export const volumeIcon=(muted:boolean)=>icon(muted?'VolumeOff':'Volume2',19)
 export function clockText(t:string){return t.slice(0,5)+'<small>'+t.slice(5)+'</small>'}
-export type Preferences={muted:boolean;volume:number;quality:'auto'|'high'|'low';light:'real'|'day'|'dusk'|'night';assist:boolean;shake:boolean;announce:boolean}
-export const defaults:Preferences={muted:false,volume:.74,quality:'auto',light:'real',assist:false,shake:true,announce:true}
+export type Preferences={muted:boolean;volume:number;quality:'auto'|'high'|'low';light:'real'|'day'|'dusk'|'night';assist:boolean;shake:boolean;announce:boolean;crowd:'off'|'light'|'normal'|'packed'}
+export const defaults:Preferences={muted:false,volume:.74,quality:'auto',light:'real',assist:false,shake:true,announce:true,crowd:'normal'}
 export const prefs:Preferences={...defaults}
 try{Object.assign(prefs,JSON.parse(localStorage.getItem('ts:prefs:v1')||'{}'))}catch{}
 export function savePrefs(){try{localStorage.setItem('ts:prefs:v1',JSON.stringify(prefs))}catch{}}

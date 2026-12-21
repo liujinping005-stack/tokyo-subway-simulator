@@ -102,6 +102,7 @@ export class Hud {
           <div class="identity-notice hud-identity"><span id="hud-operator"></span>${identityNotice()}</div>
           </div>
           <div class="right-tools">
+            <div class="author-credit">りゅうさん作</div>
             <div class="glass game-buttons">
               <time id="watch"></time>
               <button id="time-rate" class="ib" data-act="speed" title="${tr('時間倍率（T）','Simulation speed (T)')}">1×</button>
@@ -207,6 +208,10 @@ export class Hud {
       ?tr('この駅 '+p.rank+'位 / '+p.total+'人'+(p.total>1?'':'（自己ベスト）'),'#'+p.rank+' of '+p.total+' here'+(p.rank===1?' · Best!':''))
       :tr('この駅の自己ベスト '+p.best+'点（'+p.rank+'位）','Your best here: '+p.best+' (#'+p.rank+')')
     line.textContent+=tr('　平均 '+p.avg+'点（'+p.stops+'駅）',' · Avg '+p.avg+' ('+p.stops+')')
+    const a=p.assignment
+    if(a?.leg!=null)line.textContent+=a.complete
+      ?tr('　今日の課題 完了！','  Today’s assignment complete!')
+      :tr(`　今日の課題 ${a.done}/${a.total}`,`  Assignment ${a.done}/${a.total}`)
     box.append(line)
     this.stamp=this.sim.elapsed
   }

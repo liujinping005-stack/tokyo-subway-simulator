@@ -174,6 +174,7 @@ export function settings(){
     <h3>${volume}</h3><div class="slider">${action('sound','Volume2',tr('サウンド','Sound'),20,'sound')}<input type="range" aria-label="${volume}" data-range="volume" min="0" max="100" value="${Math.round(prefs.volume*100)}"><span id="vol-val">${Math.round(prefs.volume*100)}%</span></div>
     <h3>${tr('グラフィック','Graphics')}</h3>${pills('quality',[['auto',tr('自動','Auto')],['high',tr('高画質','High')],['low',tr('軽量','Low')]])}
     <h3>${tr('地上の光','Outdoor lighting')}</h3>${pills('light',[['real',tr('東京の時刻','Tokyo time')],['day',tr('昼','Day')],['dusk',tr('夕方','Dusk')],['night',tr('夜','Night')]])}
+    <h3>${tr('乗客の多さ','Passengers')}</h3>${pills('crowd',[['off',tr('なし','None')],['light',tr('少ない','Few')],['normal',tr('ふつう','Normal')],['packed',tr('混雑','Crowded')]])}
     <h3>${tr('走行時の揺れ','Camera shake')}</h3>${pills('shake',toggle)}
     <h3>${tr('車内放送（まもなく・ドア閉まります）','Announcements (approach, doors closing)')}</h3>${pills('announce',toggle)}
     <h3>${tr('手動運転のブレーキ補助','Brake assist in Drive mode')}</h3>${pills('assist',toggle)}
