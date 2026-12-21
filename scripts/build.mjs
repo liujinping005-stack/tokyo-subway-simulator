@@ -35,6 +35,16 @@ for(const [stem,{file}] of announcements){
 }
 for(const file of sources)await unlink(`dist/client/audio/${file}`).catch(()=>{})
 await writeFile('dist/client/audio/melodies.json',JSON.stringify(melodies.sort()))
+// Passenger models: any .glb in public/models/people is listed for the game. An optional
+// people.config.json next to them (height, sitDrop, yaw, clips) is passed along.
+const modelDir='dist/client/models/people'
+const models=await readdir(modelDir).catch(()=>[])
+const glbs=models.filter(f=>/\.glb$/i.test(f)).sort()
+if(glbs.length){
+  let config={}
+  try{config=JSON.parse(await readFile(`${modelDir}/people.config.json`,'utf8'))}catch{}
+  await writeFile(`${modelDir}/index.json`,JSON.stringify({files:glbs,config}))
+}
 const shell=await readFile('dist/client/index.html','utf8')
 // Offline play: list every client file with a content hash, then stamp the
 // service worker so a new build is picked up and only changed files re-download.
