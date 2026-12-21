@@ -200,3 +200,66 @@ test('stops driven by hand in the simulation are accepted by the leaderboard',as
   }
   assert.ok(accepted>=3,'drove '+accepted+' accepted stops')
 })
+
+import {dailyLegs,dayKey,legIndex} from '../worker/daily.js'
+
+test('the daily assignment is 3 to 5 legs, the same all day and different across days',()=>{
+  const sizes=new Set(),seen=new Set()
+  for(let d=1;d<=60;d++){
+    const day='2026-11-'+String(d%28+1).padStart(2,'0')+'-'+d
+    const legs=dailyLegs(day);sizes.add(legs.length)
+    assert.ok(legs.length>=3&&legs.length<=5)
+    assert.deepEqual(legs,dailyLegs(day))
+    assert.equal(new Set(legs.map(l=>l.from+':'+l.dir)).size,legs.length)
+    for(const l of legs){assert.equal(l.to,l.from+l.dir);assert.ok(l.from>=0&&l.from<20&&l.to>=0&&l.to<20)}
+    seen.add(JSON.stringify(legs))
+  }
+  assert.deepEqual([...sizes].sort(),[3,4,5])
+  assert.ok(seen.size>40,'days differ')
+})
+test('days roll over at midnight in Japan',()=>{
+  assert.equal(dayKey(Date.UTC(2026,11,20,14,59,59)/1000),'2026-12-20')
+  assert.equal(dayKey(Date.UTC(2026,11,20,15,0,0)/1000),'2026-12-21')
+})
+
+test('driving a leg of the assignment completes it, once the score passes',async()=>{
+  const env={DB:fakeD1()}
+  const {token}=await login(env,'Taro')
+  const {handleDaily}=await import('../worker/ranking.js')
+  const today=await (await handleDaily(new Request(origin+'/api/daily?player=Taro'),env,reply)).json()
+  assert.ok(today.legs.length>=3);assert.deepEqual(today.done,[]);assert.equal(today.complete,false)
+  const [first,...rest]=today.legs
+  // wrong line, wrong direction and a failing score do not count
+  await post(env,{line:'G',stop:first.to,dir:first.dir,score:95,error:.1},token)
+  await post(env,{line:'C',stop:first.to,dir:-first.dir,score:95,error:.1},token)
+  let res=await (await post(env,{line:'C',stop:first.to,dir:first.dir,score:40,error:.9},token)).json()
+  assert.equal(res.assignment.done,0)
+  res=await (await post(env,{line:'C',stop:first.to,dir:first.dir,score:80,error:.4},token)).json()
+  assert.equal(res.assignment.done,1);assert.equal(res.assignment.leg,0);assert.equal(res.assignment.complete,false)
+  for(const l of rest)res=await (await post(env,{line:'C',stop:l.to,dir:l.dir,score:90,error:.2},token)).json()
+  assert.equal(res.assignment.complete,true)
+  const board=await (await get(env,'?limit=10')).json()
+  assert.equal(board.players.find(p=>p.name==='Taro').assignment,true)
+  const detail=await (await get(env,'?player=Taro')).json()
+  assert.equal(detail.assignment.complete,true)
+})
+
+test('a player can rename the account and everything moves along',async()=>{
+  const env={DB:fakeD1()}
+  const a=await login(env,'Taro'),b=await login(env,'Hanako','20000101')
+  await post(env,good,a.token)
+  const patch=(token,name)=>handleAccount(new Request(origin+'/api/account',{method:'PATCH',body:JSON.stringify({name}),headers:token?{Authorization:'Bearer '+token}:{}}),env,reply)
+  assert.equal((await patch(null,'X')).status,401)
+  assert.equal((await patch(a.token,'hanako')).status,409,'taken, ignoring case')
+  assert.equal((await patch(a.token,'Administrator')).status,403)
+  assert.equal((await patch(a.token,'   ')).status,400)
+  const ok=await patch(a.token,'Jiro')
+  assert.equal(ok.status,200);assert.equal((await ok.json()).name,'Jiro')
+  const board=await (await get(env)).json()
+  assert.deepEqual(board.players.map(p=>p.name),['Jiro'])
+  assert.equal((await get(env,'?player=Taro')).status,404)
+  assert.equal((await post(env,{...good,stop:9},a.token)).status,200,'the same session keeps working')
+  const back=await login(env,'jiro');assert.ok(back.token)
+  assert.equal((await patch(a.token,'JIRO')).status,200,'changing only the capitals is allowed')
+  void b
+})
