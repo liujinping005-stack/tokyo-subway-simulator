@@ -4,6 +4,7 @@ import type {CameraType} from '../game.ts'
 import {clamp, mix, smoothstep, type Network, type Vehicle} from '../lines.ts'
 import type {Simulation} from '../simulation.ts'
 import {makeTrain,preloadTrainAds,type Train} from '../train/index.ts'
+import {People} from '../people.ts'
 import {prefs} from '../ui.ts'
 import {tr} from '../i18n.ts'
 import {Surfaces,lightingMode,type LightMode} from './materials.ts'
@@ -40,6 +41,8 @@ export class RailWorld {
   private city:Skyline
   private rivers:Rivers
   traffic?:Traffic
+  people?:People
+  private peopleStarting=false
   private snapshot?:{vehicles:Vehicle[],now:number}
   car=0
   sitting=false
@@ -118,6 +121,7 @@ export class RailWorld {
     this.env=this.pmrem.fromEquirectangular(this.kit.stationEnv)
     this.scene.environment=this.env.texture
     this.buildTrain()
+    void this.startPeople()
     if(this.snapshot)this.traffic=new Traffic(this.scene,this.course,sim.position,this.snapshot.vehicles,this.snapshot.now)
     this.contacts=this.train.cars.map(()=>{
       const mesh=new T.Mesh(this.shadowPlane,this.kit.material('shadow'))
@@ -140,6 +144,19 @@ export class RailWorld {
     if(this.closed)return
     this.loaded=true
     this.render()
+  }
+  /** Passengers appear only when there are models in public/models/people and the setting is on. */
+  private async startPeople(){
+    if(this.people||this.peopleStarting||prefs.crowd==='off')return
+    this.peopleStarting=true
+    try{
+      const made=await People.create(this.scene,this.train,this.course,this.sim)
+      if(!made)return
+      if(this.closed){made.dispose();return}
+      this.people=made
+      made.setCar(this.listenerCar)
+    }catch(error){console.warn('passengers',error)}
+    finally{this.peopleStarting=false}
   }
   private buildTrain(){
     const sim=this.sim
@@ -165,6 +182,7 @@ export class RailWorld {
     if(!this.loaded||this.closed)return
     this.train.dispose()
     this.buildTrain()
+    this.people?.rebind(this.train)
     this.traffic?.refreshIdentity()
     for(const s of this.stations.values())s.dispose()
     this.stations.clear()
@@ -206,12 +224,14 @@ export class RailWorld {
   switchTo(mode:CameraType){
     this.mode=mode;this.fov=0;this.rot={x:0,y:0};this.offset=0;this.seat=0
     this.train?.setInteriorCar(this.listenerCar)
+    this.people?.setCar(this.listenerCar)
     this.sitting=false
     this.aimSide=(this.sim.stopped?this.sim.current:this.sim.target).side
   }
   passengerChoice(index:number,sitting:boolean){
     this.car=clamp(index,0,this.train.cars.length-1)
     this.train.setInteriorCar(this.car)
+    this.people?.setCar(this.car)
     if(this.mode==='window'&&sitting)this.switchTo('passenger')
     this.sitting=sitting;this.offset=0;this.seat=0;this.rot={x:0,y:0}
     this.train.cars[this.car].traverse(o=>{
@@ -240,6 +260,7 @@ export class RailWorld {
   }
   updateSettings(){
     this.day=lightingMode(prefs.light)
+    if(this.people)this.people.setCrowd(prefs.crowd);else if(this.loaded)void this.startPeople()
     this.reflectionAt=-1
     this.renderer.shadowMap.enabled=prefs.quality!=='low'
     this.resolution.reset()
@@ -291,6 +312,7 @@ export class RailWorld {
       contact.rotation.set(p.pitch-PI/2,yaw,0,'YXZ')
     }
     t.update(sim.velocity,sim.notch,sim.left,sim.right,time,sim.stopped?sim.current.stop.name:sim.target.stop.name,sim.stopped,sim.lineSpeed)
+    this.people?.update(this.camera)
     const a=t.cars[this.listenerCar]
     const camera=this.camera,mode=this.mode
     const small=Math.max(0,1.28-camera.aspect)
@@ -402,7 +424,7 @@ export class RailWorld {
     const target=new T.WebGLCubeRenderTarget(256,{type:T.HalfFloatType})
     const camera=new T.CubeCamera(.2,94,target)
     camera.position.set(at.x,at.y+2.22,at.z)
-    const objects=[...this.train.cars,...this.contacts,...(this.traffic?.cars??[])]
+    const objects=[...this.train.cars,...this.contacts,...(this.traffic?.cars??[]),...(this.people?.roots()??[])]
     const flags=objects.map(o=>o.visible)
     objects.forEach(o=>o.visible=false)
     // Zero power, not visibility. Removing a lamp changes the compiled
@@ -437,6 +459,7 @@ export class RailWorld {
   dispose(){
     if(this.closed)return
     this.closed=true;this.signal.abort()
+    this.people?.dispose()
     for(const b of this.track.values())b.dispose()
     for(const b of this.stations.values())b.dispose()
     this.track.clear();this.stations.clear()
