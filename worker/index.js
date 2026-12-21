@@ -1,7 +1,7 @@
 import {getLive} from '../server/live.mjs'
 import shell from 'virtual:game-index'
 import {pageMeta} from '../src/page-meta.ts'
-import {handleScores,handleAccount,handlePlay} from './ranking.js'
+import {handleScores,handleAccount,handlePlay,handleDaily} from './ranking.js'
 import {handleAdmin,handleAds} from './admin.js'
 export {PadRoom} from './pad-room.js'
 
@@ -32,8 +32,12 @@ export default {
       return handlePlay(request,env,json)
     }
     if(pathname==='/api/account'){
-      if(!['POST','DELETE'].includes(request.method))return new Response(null,{status:405,headers:{...headers,Allow:'POST, DELETE'}})
+      if(!['POST','DELETE','PATCH'].includes(request.method))return new Response(null,{status:405,headers:{...headers,Allow:'POST, DELETE, PATCH'}})
       return handleAccount(request,env,json)
+    }
+    if(pathname==='/api/daily'){
+      if(request.method!=='GET')return new Response(null,{status:405,headers:{...headers,Allow:'GET'}})
+      return handleDaily(request,env,json)
     }
     if(pathname==='/api/scores'){
       if(!['GET','POST'].includes(request.method))return new Response(null,{status:405,headers:{...headers,Allow:'GET, POST'}})
