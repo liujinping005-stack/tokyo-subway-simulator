@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>華洋通信社 HUA WORLD PRESS</title>
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <div class="topbar wrap">
+    <div id="langs" class="langs"></div>
+    <div id="clocks" class="clocks" aria-label="world clocks"></div>
+  </div>
+  <div class="masthead wrap">
+    <a href="#/" class="brand"><img src="/logo.png" alt="華洋通信社 HUA WORLD PRESS"></a>
+    <form id="search" class="search"><input name="q" autocomplete="off"><button></button></form>
+    <div id="account" class="account"></div>
+  </div>
+  <nav><div id="nav" class="wrap"></div></nav>
+</header>
+<section id="hero" class="hero-slider" hidden></section>
+<section id="market" class="market">
+  <canvas id="globe" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <div id="tabs" class="tabs"></div>
+    <div id="quotes" class="quotes"></div>
+    <p id="mnote" class="mnote"></p>
+  </div>
+</section>
+<main id="main" class="wrap"></main>
+<footer><div class="wrap" id="foot"></div></footer>
+<div id="toast" role="status"></div>
+<script src="/land.js"></script>
+<script src="/globe.js"></script>
+<script src="/i18n.js"></script>
+<script src="/app.js"></script>
+<script src="/admin.js"></script>
+<script src="/about.js"></script>
+<script src="/submit.js"></script>
+<script>start()</script>
+</body>
+</html>
