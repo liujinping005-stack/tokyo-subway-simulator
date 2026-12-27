@@ -34,12 +34,19 @@ const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toas
 
 const avatar = (name) => `<span class="avatar">${esc([...(name || '?')][0].toUpperCase())}</span>`;
 
+// 手机上放不下的长地名用缩写
+const ZONE_SHORT = { ja: { newyork: 'NY', washington: 'DC', california: 'CA' }, en: { newyork: 'NY', washington: 'DC', california: 'CA' } };
 function clocks() {
+  const d = new Date();
+  const ymd = (timeZone) => Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d));
+  const here = ymd(); // 访问者自己所在地的日期
   $('#clocks').innerHTML = ZONES.map(([k, tz]) => {
-    const d = new Date();
-    const time = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
-    const day = new Intl.DateTimeFormat(S.lang, { timeZone: tz, month: 'numeric', day: 'numeric' }).format(d);
-    return `<span><small>${t(k)} ${day}</small><b>${time}</b></span>`;
+    const time = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
+    const night = time < '06' || time >= '18';
+    const diff = Math.round((ymd(tz) - here) / 864e5); // 和本地不是同一天时标 -1 / +1
+    const full = t(k);
+    const day = new Intl.DateTimeFormat(S.lang, { timeZone: tz, month: 'numeric', day: 'numeric', weekday: 'short' }).format(d);
+    return `<span class="${night ? 'night' : ''}" title="${esc(`${full} ${day}`)}"><small><i>${full}</i><u>${ZONE_SHORT[S.lang]?.[k] || full}</u></small><b>${time}${diff ? `<sup>${diff > 0 ? '+' : ''}${diff}</sup>` : ''}</b></span>`;
   }).join('');
 }
 
@@ -49,7 +56,8 @@ function chrome() {
   $('#langs').innerHTML = LANGS.map(([k, n]) => `<button data-lang="${k}" class="${k === S.lang ? 'on' : ''}">${n}</button>`).join('');
   const route = location.hash || '#/';
   const link = (h, label) => `<a href="${h}" class="${route === h ? 'on' : ''}">${label}</a>`;
-  $('#nav').innerHTML = link('#/', t('home')) + shownCats().map((c) => link(`#/c/${c}`, esc(t(c)))).join('') + link('#/c/other', esc(t('other')));
+  const ownHeat = allCats.some((c) => !c.hidden && isHeatCat(c));
+  $('#nav').innerHTML = link('#/', t('home')) + shownCats().map((c) => link(`#/c/${c}`, esc(t(c)))).join('') + link('#/c/other', esc(t('other'))) + link('#/weekly', t('weekly')) + (ownHeat ? '' : link('#/heatmap', ht().nav));
   $('#account').innerHTML = `<a href="#/saved"><button>🔖 ${t('bookmarks')}</button></a>${S.admin ? `<a href="#/admin"><button class="primary">${t('admin')}</button></a>` : ''}`;
   $('#search input').placeholder = t('search');
   $('#search button').textContent = t('search');
@@ -168,13 +176,34 @@ const empty = () => `<div class="empty">${t('empty')}</div>`;
 
 async function viewHome() {
   const lang = S.lang;
-  const cats = shownCats();
-  const [latest, ...byCat] = await Promise.all([api(`/articles?lang=${lang}`), ...cats.map((c) => api(`/articles?lang=${lang}&cat=${c}`))]);
+  const cats = shownCats().filter((id) => !isHeatCat(allCats.find((c) => c.id === id)));
+  const [latest, weekly, ...byCat] = await Promise.all([api(`/articles?lang=${lang}`), api(`/articles?lang=${lang}&cat=weekly`), ...cats.map((c) => api(`/articles?lang=${lang}&cat=${c}`))]);
   if (!latest.length) return (main().innerHTML = empty());
   const [first, ...rest] = latest;
   main().innerHTML = `<div class="lead"><a href="#/a/${first.id}">${img(first.photo, 'hero')}<span class="kicker">${esc(t(first.category))}</span><h2>${esc(first.title)}</h2><p>${esc(first.excerpt)}</p>${meta(first)}</a>
     <div class="side">${rest.slice(0, 3).map((a) => `<article><a href="#/a/${a.id}"><span class="kicker">${esc(t(a.category))}</span><h3>${esc(a.title)}</h3>${meta(a)}</a></article>`).join('')}</div></div>
+    ${weekly.length ? `<section class="sec weekly-home"><h2><a href="#/weekly">${t('weekly')} <small>${day(weekly[0].created_at)}</small></a><a href="#/weekly">${t('more')} ›</a></h2><ol>${issues(weekly)[0].map((a) => `<li><a href="#/a/${a.id}">${esc(a.title)}</a></li>`).join('')}</ol></section>` : ''}
     <div class="cols">${cats.map((c, i) => `<section class="sec"><h2><a href="#/c/${c}">${esc(t(c))}</a><a href="#/c/${c}">${t('more')} ›</a></h2>${byCat[i].slice(0, 5).map((a, j) => item(a, j === 0)).join('') || empty()}</section>`).join('')}</div>`;
+}
+
+// 周刊：按发表日期分期
+const day = (ms) => new Intl.DateTimeFormat(S.lang, { year: 'numeric', month: 'short', day: 'numeric' }).format(ms);
+const issues = (list) => Object.values(list.reduce((o, a) => { (o[day(a.created_at)] ||= []).push(a); return o; }, {}));
+
+async function viewWeekly() {
+  const load = (offset) => api(`/articles?lang=${S.lang}&cat=weekly&offset=${offset}`);
+  let list = await load(0);
+  let more = list.length === 30;
+  const draw = () => {
+    main().innerHTML = `<div class="article weekly"><h1>${t('weekly')}</h1><p class="note">${t('weekly_note')}</p>${issues(list).map((g) => `<section class="sec"><h2>${day(g[0].created_at)}</h2>${g.map((a, i) => `<a class="item" href="#/a/${a.id}">${img(a.photo, 'thumb')}<span class="kicker">No.${i + 1}</span><h3>${esc(a.title)}</h3><p>${esc(a.excerpt)}${a.excerpt.length >= 160 ? '…' : ''}</p></a>`).join('')}</section>`).join('') || empty()}${more ? `<button id="more" class="full">${t('more')}</button>` : ''}</div>`;
+    $('#more')?.addEventListener('click', guard(async () => {
+      const next = await load(list.length);
+      more = next.length === 30;
+      list = list.concat(next);
+      draw();
+    }));
+  };
+  draw();
 }
 
 async function viewList(query, title) {
@@ -199,7 +228,7 @@ async function viewArticle(id) {
   main().innerHTML = `<article class="article"><span class="kicker">${esc(t(a.category))}</span><h1>${esc(a.title)}</h1>
     <div class="meta">${date(a.created_at)}${a.source_name ? ' · ' + esc(a.source_name) : ''} · ${a.views} ${t('views')}${a.status !== 'published' ? ` · [${esc(a.status)}]` : ''}</div>
     ${a.photos.map((p) => img(p, 'photo')).join('')}
-    <div class="body">${esc(a.body)}</div>
+    <div class="body">${bodyHtml(a.body, a.images)}</div>
     ${a.origin === 'admin' ? '' : `<div class="note">${t(a.origin === 'user' ? 'usernote' : 'ainote')}</div>`}
     ${a.source_url ? `<p><a href="${esc(a.source_url)}" target="_blank" rel="noopener noreferrer"><u>${t('source')} ↗</u></a></p>` : ''}
     <div class="actions"><button data-like class="${a.liked ? 'on' : ''}">👍 ${t('like')} ${a.likes || ''}</button><button data-save class="${saved ? 'on' : ''}">🔖 ${t('bookmark')}</button><button id="share">${t('share')}</button>${S.admin ? `<a href="#/edit/${a.id}"><button>✏️ ${t('admin')}</button></a>` : ''}</div>
@@ -237,14 +266,17 @@ async function viewSaved() {
 
 async function render() {
   const [, page = '', arg = ''] = (location.hash || '#/').split('/');
-  $('#market').hidden = !['', 'c'].includes(page);
+  const heat = page === 'heatmap' || (page === 'c' && allCats.some((c) => c.id === arg && isHeatCat(c)));
+  $('#market').hidden = heat || !['', 'c'].includes(page);
   banner(page === '');
   chrome();
   try {
-    if (page === 'c' && allCats.some((c) => c.id === arg)) await viewList(`cat=${arg}`, t(arg));
+    if (heat) await viewHeatmap();
+    else if (page === 'c' && allCats.some((c) => c.id === arg)) await viewList(`cat=${arg}`, t(arg));
     else if (page === 's') { const q = decodeURIComponent(arg); await viewList(`q=${encodeURIComponent(q)}`, `${t('search')}: ${q}`); }
     else if (page === 'a') await viewArticle(Number(arg));
     else if (page === 'saved') await viewSaved();
+    else if (page === 'weekly') await viewWeekly();
     else if (page === 'about') await viewAbout();
     else if (page === 'submit') viewSubmit();
     else if (page === 'admin') await viewAdmin();
@@ -268,6 +300,7 @@ async function start() {
   try { S.admin = (await api('/me')).admin; } catch (e) { toast(e.message); }
   window.addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
   render();
+  showNotice();
   $('#quotes').addEventListener('pointerenter', (e) => { hovering = e.pointerType === 'mouse'; });
   $('#quotes').addEventListener('pointerleave', () => { hovering = false; });
   setInterval(rotate, ROTATE_MS);

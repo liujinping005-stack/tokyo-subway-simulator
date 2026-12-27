@@ -4,10 +4,13 @@ import { isAdmin, login, logout, limit, ipHash } from './auth.js';
 import { adminRoutes } from './admin.js';
 import { tick } from './ingest.js';
 import { market } from './market.js';
+import { heatmap } from './heatmap.js';
 import { publicBanner } from './banner.js';
+import { publicNotice } from './notice.js';
 import { getAbout } from './about.js';
 import { LANGS } from './ai.js';
 import { getCategories } from './categories.js';
+import { getFigures, INLINE_POS } from './layout.js';
 import { submit, submitPhoto } from './submit.js';
 
 const pick = (i18n, lang) => i18n[lang] || i18n.ja || Object.values(i18n)[0];
@@ -55,9 +58,11 @@ async function api(req, env, ctx, url) {
   if (path === '/api/me') return json({ admin });
   if (path === '/api/banner' && method === 'GET') return json(await publicBanner(env));
   if (path === '/api/categories' && method === 'GET') return json((await getCategories(env)).map(({ id, names, hidden }) => ({ id, names, hidden })));
+  if (path === '/api/notice' && method === 'GET') return json(await publicNotice(env, lang));
   if (path === '/api/about' && method === 'GET') return json(await getAbout(env));
   if (path.startsWith('/api/admin/')) { if (!admin) fail(401, 'login_required'); return adminRoutes(req, env, path, body, url); }
 
+  if (path === '/api/heatmap') return json(await heatmap(env, ctx, url.searchParams.get('m') || 'nasdaq'));
   if (path === '/api/market') return json(await market(env, ctx, url.searchParams.get('tab') || 'us'));
 
   if (path === '/api/articles' && method === 'GET') {
@@ -66,6 +71,7 @@ async function api(req, env, ctx, url) {
     const where = ["a.status='published'"];
     const args = [];
     if (/^[a-z0-9]{2,12}$/.test(cat || '')) { where.push('a.category=?'); args.push(cat); }
+    else if (!q && !url.searchParams.has('ids')) where.push("a.category<>'weekly'"); // 周刊在自己的页面
     if (q) { where.push("a.i18n LIKE ? ESCAPE '\\'"); args.push(`%${q.replace(/[%_\\]/g, '\\$&')}%`); }
     const ids = (url.searchParams.get('ids') || '').split(',').map(Number).filter((n) => n > 0).slice(0, 90);
     if (url.searchParams.has('ids')) { where.push(`a.id IN (${ids.map(() => '?').join(',') || 'NULL'})`); args.push(...ids); }
@@ -82,10 +88,10 @@ async function api(req, env, ctx, url) {
     const [comments, likes, photos] = await env.DB.batch([
       env.DB.prepare('SELECT id,parent_id,name,body,is_admin,created_at FROM remarks WHERE article_id=? ORDER BY created_at, id LIMIT 500').bind(r.id),
       env.DB.prepare('SELECT COUNT(*) likes, COALESCE(SUM(ip_hash=?2),0) liked FROM likes WHERE article_id=?1').bind(r.id, await ipHash(req, env)),
-      env.DB.prepare('SELECT id FROM photos WHERE article_id=? ORDER BY pos').bind(r.id),
+      env.DB.prepare('SELECT id,pos FROM photos WHERE article_id=? ORDER BY pos').bind(r.id),
     ]);
     const t = pick(JSON.parse(r.i18n), lang);
-    return json({ id: r.id, category: r.category, origin: r.origin, status: r.status, title: t.title, body: t.body, source_name: r.source_name, source_url: r.source_url, created_at: r.created_at, views: r.views + 1, ...likes.results[0], comments: comments.results, photos: photos.results.map((p) => p.id) });
+    return json({ id: r.id, category: r.category, origin: r.origin, status: r.status, title: t.title, body: t.body, source_name: r.source_name, source_url: r.source_url, created_at: r.created_at, views: r.views + 1, ...likes.results[0], comments: comments.results, photos: photos.results.filter((p) => p.pos < INLINE_POS).map((p) => p.id), images: (await getFigures(env, r.id)).filter((f) => photos.results.some((p) => p.id === f.photo)) });
   }
 
   m = /^\/api\/articles\/(\d+)\/(comments|like)$/.exec(path);

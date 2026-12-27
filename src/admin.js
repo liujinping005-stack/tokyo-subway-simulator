@@ -4,9 +4,17 @@ import { getCategories, saveCategories } from './categories.js';
 import { DEFAULT_SOURCES, getOptions, runStep, MAX_PER_CATEGORY, insertArticle, fetchFeed } from './ingest.js';
 import { DEFAULT_SYMBOLS } from './market.js';
 import { getBanner, saveBanner } from './banner.js';
+import { getNotice, saveNotice } from './notice.js';
+import { weeklyStatus, saveWeekly, runWeeklyNow } from './weekly.js';
 import { getAbout, saveAbout } from './about.js';
+import { cleanFigures, getFigures, INLINE_POS } from './layout.js';
 import { listSubmissions, reviewSubmission, deleteSubmission } from './submit.js';
 
+const publishAt = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= now() || n > now() + 366 * 864e5) fail(400, 'bad_time');
+  return n;
+};
 function articleInput(b, ids) {
   const i18n = {};
   for (const l of LANGS) {
@@ -17,8 +25,10 @@ function articleInput(b, ids) {
   if (!Object.keys(i18n).length) fail(400, 'bad_input');
   return {
     i18n,
-    category: ids.includes(b.category) ? b.category : 'other',
-    status: ['draft', 'hidden'].includes(b.status) ? b.status : 'published',
+    category: b.category === 'weekly' || ids.includes(b.category) ? b.category : 'other',
+    status: ['draft', 'hidden', 'scheduled'].includes(b.status) ? b.status : 'published',
+    // 定时发布：发布时间就是新闻的时间
+    publishAt: b.status === 'scheduled' ? publishAt(b.publish_at) : 0,
     source_name: clean(b.source_name, 300),
     url: safeUrl(clean(b.source_url, 500)),
     keep: !!b.keep,
@@ -27,13 +37,18 @@ function articleInput(b, ids) {
 }
 
 // 只有管理员手动上传的照片；AI 抓取不会添加
-async function savePhotos(env, articleId, photos) {
+async function savePhotos(env, articleId, photos, images) {
   if (!Array.isArray(photos)) return;
-  const ids = photos.filter((p) => /^[a-f0-9]{32}$/.test(p)).slice(0, 6);
+  const figures = Array.isArray(images) ? cleanFigures(images) : await getFigures(env, articleId);
+  const ids = photos.filter((p) => /^[a-f0-9]{32}$/.test(p) && !figures.some((f) => f.photo === p)).slice(0, 6);
+  const assign = (p, pos) => env.DB.prepare('UPDATE photos SET article_id=?, pos=? WHERE id=?').bind(articleId, pos, p);
   await env.DB.batch([
     env.DB.prepare('UPDATE photos SET article_id=NULL WHERE article_id=?').bind(articleId),
-    ...ids.map((p, i) => env.DB.prepare('UPDATE photos SET article_id=?, pos=? WHERE id=?').bind(articleId, i, p)),
+    ...ids.map((p, i) => assign(p, i)),
+    ...figures.map((f, i) => assign(f.photo, INLINE_POS + i)),
     env.DB.prepare('DELETE FROM photos WHERE article_id IS NULL AND created_at<?').bind(now() - 864e5),
+    env.DB.prepare('DELETE FROM layouts WHERE article_id=?').bind(articleId),
+    ...(figures.length ? [env.DB.prepare('INSERT INTO layouts(article_id,data) VALUES(?,?)').bind(articleId, JSON.stringify(figures))] : []),
   ]);
 }
 
@@ -63,9 +78,10 @@ async function purge(env, before) {
     env.DB.prepare(`DELETE FROM remarks WHERE article_id IN (${ids})`).bind(before),
     env.DB.prepare(`DELETE FROM likes WHERE article_id IN (${ids})`).bind(before),
     env.DB.prepare(`DELETE FROM photos WHERE article_id IN (${ids})`).bind(before),
+    env.DB.prepare(`DELETE FROM layouts WHERE article_id IN (${ids})`).bind(before),
     env.DB.prepare('DELETE FROM articles WHERE created_at<?1 AND keep=0').bind(before),
   ]);
-  return { deleted: res[3].meta.changes };
+  return { deleted: res.at(-1).meta.changes };
 }
 
 export async function adminRoutes(req, env, path, body, url) {
@@ -97,6 +113,11 @@ export async function adminRoutes(req, env, path, body, url) {
   }
   if (path === '/api/admin/about' && m === 'GET') return json(await getAbout(env));
   if (path === '/api/admin/about' && m === 'PUT') return json(await saveAbout(env, body));
+  if (path === '/api/admin/weekly' && m === 'GET') return json(await weeklyStatus(env));
+  if (path === '/api/admin/weekly' && m === 'PUT') return json(await saveWeekly(env, body));
+  if (path === '/api/admin/weekly/run' && m === 'POST') return json(await runWeeklyNow(env));
+  if (path === '/api/admin/notice' && m === 'GET') return json(await getNotice(env));
+  if (path === '/api/admin/notice' && m === 'PUT') return json(await saveNotice(env, body));
   if (path === '/api/admin/banner' && m === 'GET') return json(await getBanner(env));
   if (path === '/api/admin/banner' && m === 'PUT') return json(await saveBanner(env, body));
   if (path === '/api/admin/purge' && m === 'GET') return json(await purgePlan(env, url.searchParams.get('range')));
@@ -174,26 +195,29 @@ export async function adminRoutes(req, env, path, body, url) {
   }
   if (path === '/api/admin/articles' && m === 'POST') {
     const a = articleInput(body, ids);
-    const row = await insertArticle(env, { ...a, origin: 'admin' });
-    await savePhotos(env, row.id, body.photos);
+    const row = await insertArticle(env, { ...a, origin: 'admin', created_at: a.publishAt });
+    await savePhotos(env, row.id, body.photos, body.images);
     return json({ id: row.id });
   }
   if (path.startsWith('/api/admin/articles/') && id) {
     if (m === 'GET') {
       const r = await env.DB.prepare('SELECT * FROM articles WHERE id=?').bind(id).first();
       if (!r) fail(404, 'not_found');
-      const { results } = await env.DB.prepare('SELECT id FROM photos WHERE article_id=? ORDER BY pos').bind(id).all();
-      return json({ ...r, i18n: JSON.parse(r.i18n), photos: results.map((p) => p.id) });
+      const { results } = await env.DB.prepare('SELECT id,pos FROM photos WHERE article_id=? ORDER BY pos').bind(id).all();
+      return json({ ...r, i18n: JSON.parse(r.i18n), photos: results.filter((p) => p.pos < INLINE_POS).map((p) => p.id), images: (await getFigures(env, id)).filter((f) => results.some((p) => p.id === f.photo)) });
     }
     if (m === 'PUT') {
       const a = articleInput(body, ids);
-      await env.DB.prepare('UPDATE articles SET category=?,i18n=?,source_name=?,source_url=?,status=?,keep=?,pinned=? WHERE id=?')
-        .bind(a.category, JSON.stringify(a.i18n), a.source_name, a.url, a.status, a.keep ? 1 : 0, a.pinned ? 1 : 0, id).run();
-      await savePhotos(env, id, body.photos);
+      // 改定时间；取消定时直接发布时，时间改为现在
+      const old = await env.DB.prepare('SELECT status,created_at FROM articles WHERE id=?').bind(id).first();
+      const time = a.publishAt || (old?.status === 'scheduled' ? now() : old?.created_at);
+      await env.DB.prepare('UPDATE articles SET category=?,i18n=?,source_name=?,source_url=?,status=?,keep=?,pinned=?,created_at=? WHERE id=?')
+        .bind(a.category, JSON.stringify(a.i18n), a.source_name, a.url, a.status, a.keep ? 1 : 0, a.pinned ? 1 : 0, time, id).run();
+      await savePhotos(env, id, body.photos, body.images);
       return json({ id });
     }
     if (m === 'DELETE') {
-      await env.DB.batch(['DELETE FROM remarks WHERE article_id=?', 'DELETE FROM likes WHERE article_id=?', 'DELETE FROM photos WHERE article_id=?', 'DELETE FROM articles WHERE id=?'].map((s) => env.DB.prepare(s).bind(id)));
+      await env.DB.batch(['DELETE FROM remarks WHERE article_id=?', 'DELETE FROM likes WHERE article_id=?', 'DELETE FROM photos WHERE article_id=?', 'DELETE FROM layouts WHERE article_id=?', 'DELETE FROM articles WHERE id=?'].map((s) => env.DB.prepare(s).bind(id)));
       return json({ ok: true });
     }
   }

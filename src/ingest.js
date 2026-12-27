@@ -1,5 +1,6 @@
 import { now, clean, safeUrl, getSetting, setSetting } from './util.js';
 import { writeArticle } from './ai.js';
+import { publishDue, weeklyStep } from './weekly.js';
 import { getCategories, activeCategories, keywordSource } from './categories.js';
 
 export const DEFAULT_SOURCES = [
@@ -49,6 +50,17 @@ export function parseFeed(xml, max = 5) {
     if (url && title) items.push({ url, title, date: Date.parse(decode(tag('pubDate') || tag('dc:date') || tag('published') || tag('updated'))) || 0, body: clean(decode(tag('description') || tag('summary') || tag('content')), 1500) });
   }
   return items;
+}
+
+// 原网页的正文段落（周刊扩写用），读不到就返回空
+export async function fetchFeedText(url) {
+  if (!safeUrl(url) || /(^https:\/\/(news\.google|x|twitter)\.com)/.test(url)) return '';
+  try {
+    const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; HuaWorldPress/1.0)' }, signal: AbortSignal.timeout(8000) });
+    if (!res.ok || !/html/.test(res.headers.get('content-type') || '')) return '';
+    const html = (await res.text()).slice(0, 200000);
+    return [...html.matchAll(/<p[\s>][\s\S]*?<\/p>/g)].slice(0, 60).map((m) => decode(m[0])).filter((x) => x.length > 30).join('\n').slice(0, 4000);
+  } catch { return ''; }
 }
 
 export async function fetchFeed(url, max = 5) {
@@ -165,14 +177,14 @@ export async function collectCategory(env, category, opts) {
 
 export async function insertArticle(env, a) {
   return env.DB.prepare('INSERT INTO articles(category,origin,i18n,source_name,source_url,status,keep,pinned,created_at) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id')
-    .bind(a.category, a.origin, JSON.stringify(a.i18n), a.source_name || '', a.url || '', a.status || 'published', a.keep ? 1 : 0, a.pinned ? 1 : 0, now()).first();
+    .bind(a.category, a.origin, JSON.stringify(a.i18n), a.source_name || '', a.url || '', a.status || 'published', a.keep ? 1 : 0, a.pinned ? 1 : 0, a.created_at || now()).first();
 }
 
 const QUOTA = /4006|neurons|daily free allocation/i;
 
 export async function processQueue(env, max, opts) {
   const dayStart = Math.floor(now() / 864e5) * 864e5;
-  const used = (await env.DB.prepare("SELECT COUNT(*) n FROM articles WHERE created_at>=? AND origin NOT IN ('admin','user')").bind(dayStart).first()).n;
+  const used = (await env.DB.prepare("SELECT COUNT(*) n FROM articles WHERE created_at>=? AND origin NOT IN ('admin','user','weekly')").bind(dayStart).first()).n;
   const room = Math.min(max, opts.dailyCap - used);
   if (room <= 0) return { made: 0, errors: ['已达到每日上限'] };
   // 中途中断的条目 10 分钟后放回队列
@@ -250,6 +262,7 @@ export async function tick(env, time) {
   const saved = await getSetting(env, 'last_run', null);
   const report = slot === 0 || !saved?.ai ? newReport() : saved;
   const before = JSON.stringify(report);
+  await publishDue(env);
   if (slot === 0) {
     try { await cleanup(env); } catch (e) { report.cleanup = e.message; }
     report.x = await runX(env, opts);
@@ -257,7 +270,8 @@ export async function tick(env, time) {
     const category = (await activeCategories(env))[slot - 1];
     if (category) await runCategory(env, category.id, opts, report);
   }
-  await runWrite(env, opts, report);
+  // 轮到做周刊时，这次就不写普通新闻，避免超出单次上限
+  if (slot === 0 || !(await weeklyStep(env))) await runWrite(env, opts, report);
   if (JSON.stringify(report) !== before) await setSetting(env, 'last_run', report);
 }
 

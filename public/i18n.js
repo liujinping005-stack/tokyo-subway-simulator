@@ -79,7 +79,11 @@ window.I18N={
   "sub_donenote": "審査の結果はメールでお知らせします。ご投稿ありがとうございました。",
   "sub_maxphotos": "写真は5枚までです",
   "sub_badphoto": "この写真は読み込めません。JPGかPNGをお使いください",
-  "sub_wait": "写真を読み込んでいます。少しお待ちください"
+  "sub_wait": "写真を読み込んでいます。少しお待ちください",
+  "weekly": "週刊",
+  "weekly_note": "毎週火曜日に、前の週の重大ニュース10本を解説します。AI が作成しています。",
+  "err_bad_time": "公開日時は現在より後にしてください",
+  "err_weekly_busy": "週刊を作成中です。完了までお待ちください"
  },
  "zh-Hant": {
   "about": "關於創辦人",
@@ -161,7 +165,11 @@ window.I18N={
   "sub_donenote": "審核結果會以電子郵件通知您。感謝投稿。",
   "sub_maxphotos": "照片最多 5 張",
   "sub_badphoto": "這張照片無法讀取，請改用 JPG 或 PNG",
-  "sub_wait": "照片讀取中，請稍候"
+  "sub_wait": "照片讀取中，請稍候",
+  "weekly": "週刊",
+  "weekly_note": "每週二發表上一週的 10 則重大新聞解讀，由 AI 撰寫。",
+  "err_bad_time": "發布時間必須晚於現在",
+  "err_weekly_busy": "週刊正在製作中，請等待完成"
  },
  "zh-Hans": {
   "about": "关于创始人",
@@ -243,7 +251,11 @@ window.I18N={
   "sub_donenote": "审核结果会通过电子邮件通知您。感谢投稿。",
   "sub_maxphotos": "照片最多 5 张",
   "sub_badphoto": "这张照片读不出来，请换 JPG 或 PNG",
-  "sub_wait": "照片读取中，请稍候"
+  "sub_wait": "照片读取中，请稍候",
+  "weekly": "周刊",
+  "weekly_note": "每周二发表上一周的 10 条重大新闻解读，由 AI 撰写。",
+  "err_bad_time": "发布时间必须晚于现在",
+  "err_weekly_busy": "周刊正在制作中，请等待完成"
  },
  "en": {
   "about": "About the Founder",
@@ -325,6 +337,10 @@ window.I18N={
   "sub_donenote": "We will email you the result of the review. Thank you.",
   "sub_maxphotos": "Up to 5 photos",
   "sub_badphoto": "This photo cannot be read. Please use JPG or PNG",
-  "sub_wait": "Still reading photos, please wait"
+  "sub_wait": "Still reading photos, please wait",
+  "weekly": "Weekly",
+  "weekly_note": "Every Tuesday: ten major stories of the previous week, explained. Written by AI.",
+  "err_bad_time": "Choose a time in the future",
+  "err_weekly_busy": "The weekly is still being prepared"
  }
 };
